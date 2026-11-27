@@ -27,7 +27,7 @@ public static class ListBenchDriver
     /// (the button's own IsEnabled) through PropertyChanged, so nothing polls while a run is being timed.
     /// Then scrolls the list once.
     /// </summary>
-    public static async void AutoRunAsync(BenchmarkListViewModel vm, string kind, Func<Action<double>> scroller, Func<string>? describe = null)
+    public static async void AutoRunAsync(BenchmarkListViewModel vm, string kind, Func<Action<double>> scroller, Func<string>? describe = null, Func<(int Blank, int Shown)>? sample = null)
     {
         for (var i = 0; i < BenchAutoRun.ListWarmRuns; i++)
         {
@@ -42,7 +42,7 @@ public static class ListBenchDriver
 
         await WhenCanRunAsync(vm);
         await Task.Delay(TimeSpan.FromSeconds(2));
-        var frames = await ListProbe.ScrollAsync(scroller());
+        var frames = await ListProbe.ScrollAsync(scroller(), sample);
         ListProbe.Log($"scroll kind={kind} {frames} {ListProbe.Memory()} {describe?.Invoke()}");
         Console.WriteLine("LISTBENCH autorun done");
     }

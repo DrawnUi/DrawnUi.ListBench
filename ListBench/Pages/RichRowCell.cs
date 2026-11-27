@@ -118,6 +118,24 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
         };
     }
 
+    /// <summary>Placeholders drawn (a row with nothing to show yet), counted for the blank-row probe.</summary>
+    public static int Placeholders;
+
+    /// <summary>Rows drawn (with a picture or a placeholder), counted for the blank-row probe.</summary>
+    public static int Rendered;
+
+    public override void Render(DrawingContext context)
+    {
+        Interlocked.Increment(ref Rendered);
+        base.Render(context);
+    }
+
+    public override void DrawPlaceholder(DrawingContext context)
+    {
+        Interlocked.Increment(ref Placeholders);
+        base.DrawPlaceholder(context);
+    }
+
     private static SkiaShape Pill(RowPalette palette, out SkiaLabel label) => new SkiaShape
     {
         CornerRadius = 9,

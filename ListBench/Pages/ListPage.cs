@@ -93,7 +93,9 @@ public class ListPage : ContentPage
             var kind = _drawn ? "drawnui" : "native";
             Dispatcher.Dispatch(() => ListBenchDriver.AutoRunAsync(_vm, kind, () => _drawn
                 ? y => _scroll.ViewportOffsetY = -(float)y
-                : ListProbe.NativeScroller(_native)));
+                : ListProbe.NativeScroller(_native),
+                null,
+                _drawn ? () => (Interlocked.Exchange(ref RichRowCell.Placeholders, 0), Interlocked.Exchange(ref RichRowCell.Rendered, 0)) : null));
         }
     }
 }

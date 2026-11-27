@@ -57,10 +57,12 @@ public static class ListProbe
     /// Scrolls by calling <paramref name="scrollTo"/> with the target offset (points from the top) once per frame,
     /// at a constant speed, and summarizes the gaps between frames.
     /// </summary>
-    public static Task<string> ScrollAsync(Action<double> scrollTo)
+    public static Task<string> ScrollAsync(Action<double> scrollTo, Func<(int Blank, int Shown)>? sample = null)
     {
         var tcs = new TaskCompletionSource<string>();
         var gaps = new List<double>(1024);
+        int framesWithBlank = 0, framesAllBlank = 0;
+        long blankRows = 0, shownRows = 0;
         long start = 0, last = 0;
         EachFrame(() =>
         {
@@ -72,11 +74,22 @@ public static class ListProbe
             }
             gaps.Add(Ms(last, now));
             last = now;
+            if (sample != null)
+            {
+                // rows drawn as placeholders since the previous frame, against rows on screen now
+                var (blank, shown) = sample();
+                blank = Math.Min(blank, shown);
+                if (blank > 0) framesWithBlank++;
+                if (shown > 0 && blank >= shown) framesAllBlank++;
+                blankRows += blank;
+                shownRows += shown;
+            }
             var progress = Math.Min(1, Ms(start, now) / (ScrollSeconds * 1000));
             scrollTo(progress * ScrollDistance);
             if (progress < 1)
                 return true;
-            tcs.TrySetResult(Summary(gaps));
+            var blankInfo = sample == null ? "" : FormattableString.Invariant($" blankFrames={framesWithBlank} allBlankFrames={framesAllBlank} blankRows={(shownRows > 0 ? blankRows * 100.0 / shownRows : 0):0.0}%");
+            tcs.TrySetResult(Summary(gaps) + blankInfo);
             return false;
         });
         return tcs.Task;
