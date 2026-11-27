@@ -8,7 +8,7 @@ namespace ListBench.Pages;
 /// One benchmark screen: the stats of the last run on top, the 10k list below, either a MAUI CollectionView with the
 /// original XAML row templates or a DrawnUI list drawing the same rows on one canvas. Same view model either way.
 /// </summary>
-public class ListPage : ContentPage
+public partial class ListPage : ContentPage
 {
     private readonly BenchmarkListViewModel _vm = new();
     private readonly bool _drawn;
@@ -74,6 +74,8 @@ public class ListPage : ContentPage
                 .WhenItemsSourceChangesApplied(me => _shownItems = me.ItemsSource)
             }.Assign(out _scroll)
         };
+        canvas.WillDraw += (_, _) => ListProbe.RenderFrameStarted();
+        canvas.WasDrawn += (_, _) => ListProbe.RenderFrameEnded();
         ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_shownItems, _vm.Items));
         return canvas;
     }
@@ -94,9 +96,27 @@ public class ListPage : ContentPage
             Dispatcher.Dispatch(() => ListBenchDriver.AutoRunAsync(_vm, kind, () => _drawn
                 ? y => _scroll.ViewportOffsetY = -(float)y
                 : ListProbe.NativeScroller(_native),
-                null,
-                _drawn ? () => (Interlocked.Exchange(ref RichRowCell.Placeholders, 0), Interlocked.Exchange(ref RichRowCell.Rendered, 0)) : null));
+                _drawn ? () => RichRowCell.Breakdown() + " " + RichRowCell.CacheMemory() + " " + SurfacePoolMB(_scroll?.Superview) : null,
+                _drawn ? () => (Interlocked.Exchange(ref RichRowCell.Placeholders, 0), Interlocked.Exchange(ref RichRowCell.Rendered, 0)) : null,
+                _drawn ? () =>
+                {
+                    // by steps, as a fling moves: the built-in window shifts the offset when it slides
+                    double last = 0;
+                    new RangeAnimator(_scroll).Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; },
+                        0, ListProbe.ScrollDistance, (uint)(ListProbe.ScrollSeconds * 1000), Easing.Linear);
+                } : null));
         }
+    }
+}
+
+public partial class ListPage
+{
+    // TEMP: bytes parked in the canvas surface pool (protected DrawnView.SurfaceCacheManager)
+    static string SurfacePoolMB(object canvas)
+    {
+        var mgr = canvas?.GetType().GetProperty("SurfaceCacheManager", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)?.GetValue(canvas);
+        var bytes = mgr?.GetType().GetProperty("PooledBytes")?.GetValue(mgr) as long?;
+        return FormattableString.Invariant($"surfacePoolMB={(bytes ?? -1) / 1048576.0:0}");
     }
 }
 

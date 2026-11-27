@@ -17,8 +17,30 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
     private SkiaShape _avatar, _scorePill, _dot;
     private SkiaLabel _initials, _title, _email, _bio, _tag1, _tag2, _score, _department, _status;
 
+    private static readonly List<WeakReference<RichRowCell>> _all = new();
+
+    /// <summary>Cells alive and the bitmaps their caches hold, for the memory probe.</summary>
+    public static string CacheMemory()
+    {
+        int alive = 0, front = 0, previous = 0;
+        long bytes = 0;
+        lock (_all)
+            foreach (var w in _all)
+                if (w.TryGetTarget(out var c) && !c.IsDisposed)
+                {
+                    alive++;
+                    if (c.RenderObject is { } f) { front++; bytes += Size(f); }
+                    if (c.RenderObjectPrevious is { } p) { previous++; bytes += Size(p); }
+                }
+        return FormattableString.Invariant($"cells={alive} front={front} previous={previous} cacheMB={bytes / 1048576.0:0}");
+    }
+
+    static long Size(CachedObject c) => c.Image != null ? (long)c.Image.Width * c.Image.Height * 4
+        : c.Surface != null ? (long)c.Surface.Canvas.DeviceClipBounds.Width * c.Surface.Canvas.DeviceClipBounds.Height * 4 : 0;
+
     public RichRowCell(RowPalette palette, bool withBio = false)
     {
+        lock (_all) _all.Add(new WeakReference<RichRowCell>(this));
         HorizontalOptions = LayoutOptions.Fill;
         Padding = new Thickness(16, 4);
         UseCache = Enum.TryParse<SkiaCacheType>(BenchAutoRun.Cache, out var cache) ? cache : SkiaCacheType.ImageDoubleBuffered;
@@ -124,10 +146,28 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
     /// <summary>Rows drawn (with a picture or a placeholder), counted for the blank-row probe.</summary>
     public static int Rendered;
 
+    // per-scroll breakdown: measures and draw time of rows on the render thread
+    private static int _measures;
+    private static long _measureTicks, _renderTicks;
+    static RichRowCell() => ListProbe.ScrollStarting += () => { _measures = 0; _measureTicks = 0; _renderTicks = 0; };
+
+    public static string Breakdown() => FormattableString.Invariant(
+        $"rowMeasures={_measures} rowMeasureMs={_measureTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} rowDrawMs={_renderTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0}");
+
+    public override ScaledSize OnMeasuring(float widthConstraint, float heightConstraint, float scale)
+    {
+        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var r = base.OnMeasuring(widthConstraint, heightConstraint, scale);
+        if (ListProbe.RenderClockOn) { Interlocked.Increment(ref _measures); Interlocked.Add(ref _measureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t); }
+        return r;
+    }
+
     public override void Render(DrawingContext context)
     {
         Interlocked.Increment(ref Rendered);
+        var t = System.Diagnostics.Stopwatch.GetTimestamp();
         base.Render(context);
+        if (ListProbe.RenderClockOn) Interlocked.Add(ref _renderTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t);
     }
 
     public override void DrawPlaceholder(DrawingContext context)

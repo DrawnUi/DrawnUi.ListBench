@@ -27,7 +27,7 @@ public static class ListBenchDriver
     /// (the button's own IsEnabled) through PropertyChanged, so nothing polls while a run is being timed.
     /// Then scrolls the list once.
     /// </summary>
-    public static async void AutoRunAsync(BenchmarkListViewModel vm, string kind, Func<Action<double>> scroller, Func<string>? describe = null, Func<(int Blank, int Shown)>? sample = null)
+    public static async void AutoRunAsync(BenchmarkListViewModel vm, string kind, Func<Action<double>> scroller, Func<string>? describe = null, Func<(int Blank, int Shown)>? sample = null, Action? ownScroll = null)
     {
         for (var i = 0; i < BenchAutoRun.ListWarmRuns; i++)
         {
@@ -42,8 +42,17 @@ public static class ListBenchDriver
 
         await WhenCanRunAsync(vm);
         await Task.Delay(TimeSpan.FromSeconds(2));
-        var frames = await ListProbe.ScrollAsync(scroller(), sample);
-        ListProbe.Log($"scroll kind={kind} {frames} {ListProbe.Memory()} {describe?.Invoke()}");
+        // the host resets the platform frame statistics on this line (adb shell dumpsys gfxinfo <app> reset)
+        ListProbe.Log($"scroll ready kind={kind}");
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        ListProbe.RenderClockReset();
+        ListProbe.RenderClockOn = true;
+        // a list that scrolls itself (DrawnUI: its own animator, inside its frames) only gets watched;
+        // the native list is moved from the platform frame callback, where it moves itself too
+        ownScroll?.Invoke();
+        var frames = await ListProbe.ScrollAsync(ownScroll != null ? null : scroller(), sample);
+        ListProbe.RenderClockOn = false;
+        ListProbe.Log($"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {describe?.Invoke()}");
         Console.WriteLine("LISTBENCH autorun done");
     }
 

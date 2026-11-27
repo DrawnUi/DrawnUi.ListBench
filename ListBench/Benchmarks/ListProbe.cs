@@ -57,11 +57,12 @@ public static class ListProbe
     /// Scrolls by calling <paramref name="scrollTo"/> with the target offset (points from the top) once per frame,
     /// at a constant speed, and summarizes the gaps between frames.
     /// </summary>
-    public static Task<string> ScrollAsync(Action<double> scrollTo, Func<(int Blank, int Shown)>? sample = null)
+    public static Task<string> ScrollAsync(Action<double>? scrollTo, Func<(int Blank, int Shown)>? sample = null)
     {
         var tcs = new TaskCompletionSource<string>();
         var gaps = new List<double>(1024);
         int framesWithBlank = 0, framesAllBlank = 0;
+        var allBlankAt = new List<int>();
         long blankRows = 0, shownRows = 0;
         long start = 0, last = 0;
         EachFrame(() =>
@@ -80,15 +81,15 @@ public static class ListProbe
                 var (blank, shown) = sample();
                 blank = Math.Min(blank, shown);
                 if (blank > 0) framesWithBlank++;
-                if (shown > 0 && blank >= shown) framesAllBlank++;
+                if (shown > 0 && blank >= shown) { framesAllBlank++; if (allBlankAt.Count < 30) allBlankAt.Add(gaps.Count); }
                 blankRows += blank;
                 shownRows += shown;
             }
             var progress = Math.Min(1, Ms(start, now) / (ScrollSeconds * 1000));
-            scrollTo(progress * ScrollDistance);
+            scrollTo?.Invoke(progress * ScrollDistance);
             if (progress < 1)
                 return true;
-            var blankInfo = sample == null ? "" : FormattableString.Invariant($" blankFrames={framesWithBlank} allBlankFrames={framesAllBlank} blankRows={(shownRows > 0 ? blankRows * 100.0 / shownRows : 0):0.0}%");
+            var blankInfo = sample == null ? "" : FormattableString.Invariant($" blankFrames={framesWithBlank} allBlankFrames={framesAllBlank} blankRows={(shownRows > 0 ? blankRows * 100.0 / shownRows : 0):0.0}% allBlankAt={string.Join(",", allBlankAt)}");
             tcs.TrySetResult(Summary(gaps) + blankInfo);
             return false;
         });
@@ -109,6 +110,45 @@ public static class ListProbe
 
     public static string Memory() => FormattableString.Invariant(
         $"gc={GC.GetTotalMemory(false) / 1048576.0:0.0}MB ws={Environment.WorkingSet / 1048576.0:0.0}MB");
+
+    /// <summary>
+    /// Frames DrawnUI presented, timed on its render thread: gaps between frame ends and the time each frame took
+    /// to draw. Filled only while <see cref="RenderClockOn"/>.
+    /// </summary>
+    public static volatile bool RenderClockOn;
+    private static readonly List<(double Gap, double Busy)> _renderFrames = new(1024);
+    private static long _renderLastEnd, _renderStart;
+
+    public static void RenderFrameStarted() { if (RenderClockOn) _renderStart = Stopwatch.GetTimestamp(); }
+
+    public static void RenderFrameEnded()
+    {
+        if (!RenderClockOn) return;
+        var now = Stopwatch.GetTimestamp();
+        lock (_renderFrames)
+        {
+            if (_renderLastEnd != 0)
+                _renderFrames.Add((Ms(_renderLastEnd, now), _renderStart != 0 ? Ms(_renderStart, now) : 0));
+            _renderLastEnd = now;
+        }
+    }
+
+    public static event Action? ScrollStarting;
+
+    public static void RenderClockReset() { lock (_renderFrames) { _renderFrames.Clear(); _renderLastEnd = 0; } ScrollStarting?.Invoke(); }
+
+    public static string RenderClockSummary()
+    {
+        lock (_renderFrames)
+        {
+            if (_renderFrames.Count == 0) return "";
+            var gaps = _renderFrames.Select(f => f.Gap).OrderBy(g => g).ToList();
+            var busy = _renderFrames.Select(f => f.Busy).OrderBy(g => g).ToList();
+            var median = At(gaps, 0.5);
+            return FormattableString.Invariant(
+                $" render: frames={gaps.Count} median={median:0.0} p95={At(gaps, 0.95):0.0} p99={At(gaps, 0.99):0.0} long={gaps.Count(g => g > median * 1.5)} busyP50={At(busy, 0.5):0.0} busyP99={At(busy, 0.99):0.0}");
+        }
+    }
 
     public static void Log(string line) => Console.WriteLine("LISTBENCH " + line);
 
