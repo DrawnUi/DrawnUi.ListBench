@@ -1,0 +1,164 @@
+using System.Diagnostics;
+
+namespace ListBench.Benchmarks;
+
+/// <summary>
+/// Measures what the list benchmark's four phases leave out, the same way for every list control:
+/// the time until the first frame shows rows, frame gaps while the list is scrolled at a fixed speed,
+/// and memory. One clock for all of it: the platform's own frame callback on the UI thread
+/// (CADisplayLink on iOS, Choreographer on Android), so a frame the UI thread delivers late shows up
+/// as a long gap whichever control made it late.
+/// </summary>
+public static class ListProbe
+{
+    public const double ScrollDistance = 20000; // points, about 250 rich rows
+    public const double ScrollSeconds = 5;
+
+    public static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
+
+    /// <summary>Calls <paramref name="tick"/> on the UI thread at every screen refresh until it returns false.</summary>
+    public static void EachFrame(Func<bool> tick)
+    {
+#if IOS || MACCATALYST
+        CoreAnimation.CADisplayLink? link = null;
+        link = CoreAnimation.CADisplayLink.Create(() =>
+        {
+            if (!tick())
+            {
+                link?.Invalidate();
+                link = null;
+            }
+        });
+        if (OperatingSystem.IsIOSVersionAtLeast(15))
+            link.PreferredFrameRateRange = new CoreAnimation.CAFrameRateRange(60, 120, 120);
+        link.AddToRunLoop(Foundation.NSRunLoop.Main, Foundation.NSRunLoopMode.Common);
+#elif ANDROID
+        global::Android.Views.Choreographer.Instance!.PostFrameCallback(new FrameCallback(tick));
+#else
+        Application.Current!.Dispatcher.StartTimer(TimeSpan.FromMilliseconds(16), tick);
+#endif
+    }
+
+    /// <summary>Milliseconds from <paramref name="start"/> to the first frame where <paramref name="shown"/> is true.</summary>
+    public static Task<double> MsUntilAsync(long start, Func<bool> shown)
+    {
+        var tcs = new TaskCompletionSource<double>();
+        EachFrame(() =>
+        {
+            if (!shown())
+                return true;
+            tcs.TrySetResult(Ms(start, Stopwatch.GetTimestamp()));
+            return false;
+        });
+        return tcs.Task;
+    }
+
+    /// <summary>
+    /// Scrolls by calling <paramref name="scrollTo"/> with the target offset (points from the top) once per frame,
+    /// at a constant speed, and summarizes the gaps between frames.
+    /// </summary>
+    public static Task<string> ScrollAsync(Action<double> scrollTo)
+    {
+        var tcs = new TaskCompletionSource<string>();
+        var gaps = new List<double>(1024);
+        long start = 0, last = 0;
+        EachFrame(() =>
+        {
+            var now = Stopwatch.GetTimestamp();
+            if (start == 0)
+            {
+                start = last = now;
+                return true;
+            }
+            gaps.Add(Ms(last, now));
+            last = now;
+            var progress = Math.Min(1, Ms(start, now) / (ScrollSeconds * 1000));
+            scrollTo(progress * ScrollDistance);
+            if (progress < 1)
+                return true;
+            tcs.TrySetResult(Summary(gaps));
+            return false;
+        });
+        return tcs.Task;
+    }
+
+    private static string Summary(List<double> gaps)
+    {
+        gaps.Sort();
+        var median = At(gaps, 0.5);
+        // a frame is long when it took 1.5x the usual one: the display rate itself (60 or 120) comes out of the median
+        var longFrames = gaps.Count(g => g > median * 1.5);
+        return FormattableString.Invariant(
+            $"frames={gaps.Count} median={median:0.0} p95={At(gaps, 0.95):0.0} p99={At(gaps, 0.99):0.0} max={gaps[^1]:0.0} long={longFrames}");
+    }
+
+    private static double At(List<double> sorted, double q) => sorted[Math.Min(sorted.Count - 1, (int)(q * sorted.Count))];
+
+    public static string Memory() => FormattableString.Invariant(
+        $"gc={GC.GetTotalMemory(false) / 1048576.0:0.0}MB ws={Environment.WorkingSet / 1048576.0:0.0}MB");
+
+    public static void Log(string line) => Console.WriteLine("LISTBENCH " + line);
+
+    /// <summary>True when the native list shows at least one row.</summary>
+    public static bool NativeRowsShown(CollectionView view)
+    {
+#if IOS || MACCATALYST
+        return FindCollectionView(view) is { } list && list.VisibleCells.Length > 0;
+#elif ANDROID
+        return view.Handler?.PlatformView is AndroidX.RecyclerView.Widget.RecyclerView list && list.ChildCount > 0;
+#else
+        return true;
+#endif
+    }
+
+    /// <summary>Moves the native list to an offset in points from the top, no animation.</summary>
+    public static Action<double> NativeScroller(CollectionView view)
+    {
+#if IOS || MACCATALYST
+        var list = FindCollectionView(view)!;
+        return y => list.SetContentOffset(new CoreGraphics.CGPoint(0, y), false);
+#elif ANDROID
+        var list = (AndroidX.RecyclerView.Widget.RecyclerView)view.Handler!.PlatformView!;
+        var density = DeviceDisplay.MainDisplayInfo.Density;
+        var done = 0;
+        return y =>
+        {
+            var px = (int)Math.Round(y * density) - done;
+            list.ScrollBy(0, px);
+            done += px;
+        };
+#else
+        return _ => { };
+#endif
+    }
+
+#if IOS || MACCATALYST
+    private static UIKit.UICollectionView? FindCollectionView(CollectionView view)
+    {
+        static UIKit.UICollectionView? Find(UIKit.UIView v)
+        {
+            if (v is UIKit.UICollectionView list)
+                return list;
+            foreach (var sub in v.Subviews)
+                if (Find(sub) is { } found)
+                    return found;
+            return null;
+        }
+        return view.Handler?.PlatformView is UIKit.UIView native ? Find(native) : null;
+    }
+#endif
+
+#if ANDROID
+    private sealed class FrameCallback : Java.Lang.Object, global::Android.Views.Choreographer.IFrameCallback
+    {
+        private readonly Func<bool> _tick;
+        public FrameCallback(Func<bool> tick) => _tick = tick;
+
+        public void DoFrame(long frameTimeNanos)
+        {
+            if (_tick())
+                global::Android.Views.Choreographer.Instance!.PostFrameCallback(this);
+        }
+    }
+#endif
+}

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Row templates of the "Virtual list (10k items)" benchmark page of the HorusStudio Material Design Controls
+     sample by Seba Cabrera (github.com/HorusSoftwareUY/Maui.MaterialDesignControls), Material theme colors inlined. -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:models="clr-namespace:ListBench.Models"
+    x:Class="ListBench.Resources.Templates.RowTemplates">
+
+    <Style TargetType="Label">
+        <Setter Property="TextColor" Value="{AppThemeBinding Light=#212121, Dark=White}" />
+    </Style>
+
+        <DataTemplate x:Key="RichRowTemplate" x:DataType="models:BenchmarkItem">
+            <Grid Padding="16,4">
+                <Border
+                    StrokeShape="RoundRectangle 14"
+                    Stroke="Transparent"
+                    BackgroundColor="{AppThemeBinding Light=#E6E0E9, Dark=#36343B}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="12,10">
+
+                        <!-- Avatar with initials -->
+                        <Grid Grid.Column="0" WidthRequest="44" HeightRequest="44" VerticalOptions="Center">
+                            <BoxView Color="{Binding AvatarColor}" CornerRadius="22" WidthRequest="44" HeightRequest="44" />
+                            <Label Text="{Binding Initials}" FontSize="15" FontAttributes="Bold" TextColor="White"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Grid>
+
+                        <!-- Name, email, tag pills -->
+                        <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                            <Label Text="{Binding Title}" FontSize="15" FontAttributes="Bold" />
+                            <Label Text="{Binding Email}" FontSize="11" Opacity="0.7" />
+                            <HorizontalStackLayout Spacing="4">
+                                <Border StrokeShape="RoundRectangle 9" Stroke="Transparent" Padding="7,2"
+                                        BackgroundColor="{AppThemeBinding Light=#E8DEF8, Dark=#4A4458}">
+                                    <Label Text="{Binding Tag1}" FontSize="10"
+                                           TextColor="{AppThemeBinding Light=#4A4458, Dark=#E8DEF8}" />
+                                </Border>
+                                <Border StrokeShape="RoundRectangle 9" Stroke="Transparent" Padding="7,2"
+                                        BackgroundColor="{AppThemeBinding Light=#E8DEF8, Dark=#4A4458}">
+                                    <Label Text="{Binding Tag2}" FontSize="10"
+                                           TextColor="{AppThemeBinding Light=#4A4458, Dark=#E8DEF8}" />
+                                </Border>
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- Score pill, department, status dot -->
+                        <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center" HorizontalOptions="End">
+                            <Border StrokeShape="RoundRectangle 10" Stroke="Transparent" Padding="9,3"
+                                    BackgroundColor="{Binding ScoreColor}" HorizontalOptions="End">
+                                <Label Text="{Binding ScoreText}" FontSize="12" FontAttributes="Bold" TextColor="White" />
+                            </Border>
+                            <Label Text="{Binding Department}" FontSize="10" Opacity="0.75" HorizontalOptions="End" />
+                            <HorizontalStackLayout Spacing="5" HorizontalOptions="End">
+                                <BoxView Color="{Binding StatusColor}" CornerRadius="4" WidthRequest="8" HeightRequest="8"
+                                         VerticalOptions="Center" />
+                                <Label Text="{Binding StatusLabel}" FontSize="10" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                    </Grid>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+        <DataTemplate x:Key="UnevenRowTemplate" x:DataType="models:BenchmarkItem">
+            <Grid Padding="16,4">
+                <Border
+                    StrokeShape="RoundRectangle 14"
+                    Stroke="Transparent"
+                    BackgroundColor="{AppThemeBinding Light=#E6E0E9, Dark=#36343B}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Padding="12,10">
+
+                        <!-- Avatar with initials -->
+                        <Grid Grid.Column="0" WidthRequest="44" HeightRequest="44" VerticalOptions="Center">
+                            <BoxView Color="{Binding AvatarColor}" CornerRadius="22" WidthRequest="44" HeightRequest="44" />
+                            <Label Text="{Binding Initials}" FontSize="15" FontAttributes="Bold" TextColor="White"
+                                   HorizontalOptions="Center" VerticalOptions="Center" />
+                        </Grid>
+
+                        <!-- Name, email, tag pills -->
+                        <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                            <Label Text="{Binding Title}" FontSize="15" FontAttributes="Bold" />
+                            <Label Text="{Binding Email}" FontSize="11" Opacity="0.7" />
+                            <Label Text="{Binding Bio}" FontSize="12" Opacity="0.85" LineBreakMode="WordWrap" />
+                            <HorizontalStackLayout Spacing="4">
+                                <Border StrokeShape="RoundRectangle 9" Stroke="Transparent" Padding="7,2"
+                                        BackgroundColor="{AppThemeBinding Light=#E8DEF8, Dark=#4A4458}">
+                                    <Label Text="{Binding Tag1}" FontSize="10"
+                                           TextColor="{AppThemeBinding Light=#4A4458, Dark=#E8DEF8}" />
+                                </Border>
+                                <Border StrokeShape="RoundRectangle 9" Stroke="Transparent" Padding="7,2"
+                                        BackgroundColor="{AppThemeBinding Light=#E8DEF8, Dark=#4A4458}">
+                                    <Label Text="{Binding Tag2}" FontSize="10"
+                                           TextColor="{AppThemeBinding Light=#4A4458, Dark=#E8DEF8}" />
+                                </Border>
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- Score pill, department, status dot -->
+                        <VerticalStackLayout Grid.Column="2" Spacing="4" VerticalOptions="Center" HorizontalOptions="End">
+                            <Border StrokeShape="RoundRectangle 10" Stroke="Transparent" Padding="9,3"
+                                    BackgroundColor="{Binding ScoreColor}" HorizontalOptions="End">
+                                <Label Text="{Binding ScoreText}" FontSize="12" FontAttributes="Bold" TextColor="White" />
+                            </Border>
+                            <Label Text="{Binding Department}" FontSize="10" Opacity="0.75" HorizontalOptions="End" />
+                            <HorizontalStackLayout Spacing="5" HorizontalOptions="End">
+                                <BoxView Color="{Binding StatusColor}" CornerRadius="4" WidthRequest="8" HeightRequest="8"
+                                         VerticalOptions="Center" />
+                                <Label Text="{Binding StatusLabel}" FontSize="10" VerticalOptions="Center" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+
+                    </Grid>
+                </Border>
+            </Grid>
+        </DataTemplate>
+
+</ResourceDictionary>
