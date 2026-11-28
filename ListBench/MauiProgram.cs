@@ -1,3 +1,4 @@
+using LightNavigation;
 using Microsoft.Extensions.Logging;
 
 namespace ListBench;
@@ -10,6 +11,7 @@ public static class MauiProgram
 
         builder
             .UseMauiApp<App>()
+            .UseLightNavigation() // pages hear when they leave the stack for good (OnRemoved) and dispose
             .UseDrawnUi(new DrawnUiStartupSettings
             {
                 // Listen to hardware keys on desktop (Windows / Mac Catalyst).

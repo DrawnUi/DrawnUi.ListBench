@@ -8,14 +8,13 @@ namespace ListBench.Pages;
 /// One benchmark screen: the stats of the last run on top, the 10k list below, either a MAUI CollectionView with the
 /// original XAML row templates or a DrawnUI list drawing the same rows on one canvas. Same view model either way.
 /// </summary>
-public partial class ListPage : ContentPage
+public partial class ListPage : BenchPage
 {
     private readonly BenchmarkListViewModel _vm = new();
     private readonly bool _drawn;
     private readonly bool _uneven;
     private CollectionView _native;
     private SkiaScroll _scroll;
-    private Canvas? _canvas;
     private SkiaStack _list;
     private int _lastWindowStart;
     private object _shownItems;
@@ -55,7 +54,7 @@ public partial class ListPage : ContentPage
     private View CreateDrawnList()
     {
         var palette = RowPalette.Current();
-        var canvas = _canvas = new Canvas
+        var canvas = new Canvas
         {
             RenderingMode = RenderingModeType.Accelerated,
             Gestures = GesturesMode.Enabled,
@@ -90,22 +89,6 @@ public partial class ListPage : ContentPage
         canvas.WasDrawn += (_, _) => ListProbe.RenderFrameEnded();
         ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_shownItems, _vm.Items));
         return canvas;
-    }
-
-    /// <summary>
-    /// Closed: the canvas is disposed with everything it holds (GPU context, cached rows, surfaces), so the next list
-    /// measured in this process does not carry this one's memory. A canvas whose page is gone is never disposed by
-    /// MAUI: measured on Android, 8 checks kept ~450 MB of native heap without this, ~130 MB with it.
-    /// </summary>
-    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
-    {
-        base.OnNavigatedFrom(args);
-        if (args.NavigationType == NavigationType.Pop && _canvas != null)
-        {
-            var canvas = _canvas;
-            _canvas = null;
-            Dispatcher.Dispatch(canvas.Dispose); // after the pop: its GPU context and caches go now, not never
-        }
     }
 
     protected override void OnAppearing()

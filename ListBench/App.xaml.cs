@@ -9,7 +9,7 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState activationState)
     {
-        return new Window(new NavigationPage(new MainPage()))
+        return new Window(new LightNavigation.LightNavigationPage(new MainPage()))
         {
             Title = "List Bench"
         };

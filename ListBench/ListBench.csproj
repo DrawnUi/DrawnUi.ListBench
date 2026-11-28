@@ -34,6 +34,7 @@
         <PackageReference Include="Microsoft.Maui.Controls" Version="11.0.10" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+        <PackageReference Include="Plugin.Maui.LightNavigation" Version="1.10.1.2" />
     </ItemGroup>
 
     <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet build -p:DrawnUiSource=C:/path/to/DrawnUi -->

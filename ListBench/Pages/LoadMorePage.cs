@@ -12,7 +12,7 @@ namespace ListBench.Pages;
 /// end; each page arrives after a simulated network wait. Same rows, page size, wait and threshold for the MAUI
 /// CollectionView (RemainingItemsThreshold) and the DrawnUI list (LoadMoreCommand + LoadMoreOffset).
 /// </summary>
-public class LoadMorePage : ContentPage
+public class LoadMorePage : BenchPage
 {
     public const int PageSize = 50;
 
@@ -30,7 +30,6 @@ public class LoadMorePage : ContentPage
     private List<BenchmarkItem> _all = new();
     private CollectionView _native;
     private SkiaScroll _scroll;
-    private Canvas? _canvas;
     private bool _loading, _started;
     private long _watchStart;
     private int _pages;
@@ -73,7 +72,7 @@ public class LoadMorePage : ContentPage
     private View CreateDrawnList()
     {
         var palette = RowPalette.Current();
-        return _canvas = new Canvas
+        return new Canvas
         {
             RenderingMode = RenderingModeType.Accelerated,
             Gestures = GesturesMode.Enabled,
@@ -120,22 +119,6 @@ public class LoadMorePage : ContentPage
         _pages++;
         _status.Text = $"{_shown.Count} rows, {_pages} pages loaded";
         _loading = false;
-    }
-
-    /// <summary>
-    /// Closed: the canvas is disposed with everything it holds (GPU context, cached rows, surfaces), so the next list
-    /// measured in this process does not carry this one's memory. A canvas whose page is gone is never disposed by
-    /// MAUI: measured on Android, 8 checks kept ~450 MB of native heap without this, ~130 MB with it.
-    /// </summary>
-    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
-    {
-        base.OnNavigatedFrom(args);
-        if (args.NavigationType == NavigationType.Pop && _canvas != null)
-        {
-            var canvas = _canvas;
-            _canvas = null;
-            Dispatcher.Dispatch(canvas.Dispose); // after the pop: its GPU context and caches go now, not never
-        }
     }
 
     protected override async void OnAppearing()
