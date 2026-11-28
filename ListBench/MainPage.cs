@@ -347,7 +347,7 @@ public class MainPage : ContentPage
                         new SkiaLabel(m.Label + (m.LowerIsBetter ? ", lower is better" : ", higher is better")) { FontSize = 13, TextColor = Ink },
                         new SkiaLabel(even ? "even" : drawnWins ? "DrawnUI" : "CollectionView")
                         {
-                            FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = even ? Muted : drawnWins ? DrawnColor : NativeColor,
+                            FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = even ? Muted : drawnWins ? DrawnColor2 : NativeColor2, // the light end of each gradient
                         }.EndX(),
                     }
                 }.FillX(),
