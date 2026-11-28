@@ -195,7 +195,7 @@ public class MainPage : ContentPage
                         }
                     }
                     .WithAccessibilityButton("Start", "Runs every check automatically")
-                    .OnTapped(me => StartAll()),
+                    .OnTapped(me => MainThread.BeginInvokeOnMainThread(StartAll)),
                 }
             },
         }
@@ -254,7 +254,7 @@ public class MainPage : ContentPage
                     }
                 }
                 .WithAccessibility(DrawnUi.Models.Aria.RoleButton, Name(c), canInteract: true)
-                .OnTapped(me => Navigation.PushAsync(Create(c)))
+                .OnTapped(me => MainThread.BeginInvokeOnMainThread(() => Navigation.PushAsync(Create(c)))) // taps arrive on the drawing thread
                 .SetGrid(i % 2, i / 2)).ToList(),
             }
             .WithColumnDefinitions("*,*"),
