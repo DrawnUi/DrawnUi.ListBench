@@ -14,6 +14,9 @@ public static class BenchAutoRun
     public static string? Mode { get; set; } = Read("BENCH_AUTORUN");
     public static bool Uneven { get; set; } = Read("BENCH_ROWS") == "uneven";
     public static string? Cache { get; set; } = Read("BENCH_CACHE");
+
+    /// <summary>BENCH_DRIVE=code: the load more checks scroll from code at one speed (what iOS always does), also on Android.</summary>
+    public static readonly bool DriveFromCode = Read("BENCH_DRIVE") == "code";
     public static readonly string? Reserve = Read("BENCH_RESERVE"); // TEMP
 
 

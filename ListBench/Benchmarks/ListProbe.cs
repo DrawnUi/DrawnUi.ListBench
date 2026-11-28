@@ -109,7 +109,35 @@ public static class ListProbe
     private static double At(List<double> sorted, double q) => sorted[Math.Min(sorted.Count - 1, (int)(q * sorted.Count))];
 
     public static string Memory() => FormattableString.Invariant(
-        $"gc={GC.GetTotalMemory(false) / 1048576.0:0.0}MB ws={Environment.WorkingSet / 1048576.0:0.0}MB");
+        $"gc={GC.GetTotalMemory(false) / 1048576.0:0.0}MB ws={ProcessMemoryBytes() / 1048576.0:0.0}MB");
+
+    /// <summary>
+    /// Memory of the whole process. iOS reports no working set to .NET (Environment.WorkingSet is 0 there): it takes
+    /// the footprint the system and Xcode count (task_info TASK_VM_INFO, phys_footprint).
+    /// </summary>
+    public static long ProcessMemoryBytes()
+    {
+#if IOS || MACCATALYST
+        unsafe
+        {
+            var info = stackalloc int[128];
+            var count = 128;
+            if (task_info(mach_task_self(), 22 /* TASK_VM_INFO */, info, ref count) == 0)
+                return *(long*)((byte*)info + 144); // phys_footprint
+        }
+        return 0;
+#else
+        return Environment.WorkingSet;
+#endif
+    }
+
+#if IOS || MACCATALYST
+    [System.Runtime.InteropServices.DllImport("/usr/lib/libSystem.dylib")]
+    private static extern uint mach_task_self();
+
+    [System.Runtime.InteropServices.DllImport("/usr/lib/libSystem.dylib")]
+    private static extern unsafe int task_info(uint task, int flavor, int* info, ref int count);
+#endif
 
     /// <summary>
     /// Frames DrawnUI presented, timed on its render thread: gaps between frame ends and the time each frame took

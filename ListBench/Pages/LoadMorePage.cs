@@ -28,6 +28,7 @@ public class LoadMorePage : ContentPage
     private CollectionView _native;
     private SkiaScroll _scroll;
     private bool _loading, _started;
+    private long _watchStart;
     private int _pages;
     private readonly Label _status;
 
@@ -96,6 +97,7 @@ public class LoadMorePage : ContentPage
 
     private async void LoadMore()
     {
+        ListProbe.Log(FormattableString.Invariant($"loadmore asked at={ListProbe.Ms(_watchStart, Stopwatch.GetTimestamp()):0} rows={_shown.Count} busy={_loading}"));
         if (_loading || _all.Count == 0 || _shown.Count >= _all.Count)
             return;
         _loading = true;
@@ -143,7 +145,7 @@ public class LoadMorePage : ContentPage
         ListProbe.Log($"scroll ready kind={kind}");
         // Android: real flings, from the host (dev/run-all.sh) or from the in-app runner. iOS lets no app send itself
         // touches, so there both lists are scrolled from code at one speed instead
-        if (!OperatingSystem.IsAndroid())
+        if (!OperatingSystem.IsAndroid() || BenchAutoRun.DriveFromCode)
             ScrollFromCode();
         else if (BenchRunner.Running)
             _ = BenchRunner.FlingAsync();
@@ -151,6 +153,7 @@ public class LoadMorePage : ContentPage
         var gaps = new List<double>(2048);
         double endMs = 0;
         long start = Stopwatch.GetTimestamp(), last = start;
+        _watchStart = start;
         var done = new TaskCompletionSource();
         ListProbe.EachFrame(() =>
         {
