@@ -30,7 +30,7 @@ public static class ListProbe
             }
         });
         if (OperatingSystem.IsIOSVersionAtLeast(15))
-            link.PreferredFrameRateRange = new CoreAnimation.CAFrameRateRange(60, 120, 120);
+            link.PreferredFrameRateRange = new CoreAnimation.CAFrameRateRange { Minimum = 60, Maximum = 120, Preferred = 120 };
         link.AddToRunLoop(Foundation.NSRunLoop.Main, Foundation.NSRunLoopMode.Common);
 #elif ANDROID
         global::Android.Views.Choreographer.Instance!.PostFrameCallback(new FrameCallback(tick));
