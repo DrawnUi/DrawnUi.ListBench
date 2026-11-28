@@ -1,9 +1,9 @@
-using ListBench.Benchmarks;
+﻿using ListBench.Benchmarks;
 using ListBench.Pages;
 
 namespace ListBench;
 
-/// <summary>Home: the four list benchmarks, MAUI CollectionView against DrawnUI, rows of one height or uneven.</summary>
+/// <summary>Home: the list benchmarks, MAUI CollectionView against DrawnUI, rows of one height or uneven.</summary>
 public class MainPage : ContentPage
 {
     private bool _autoRunTaken;
@@ -15,7 +15,7 @@ public class MainPage : ContentPage
         BackgroundColor = dark ? Color.FromArgb("#141218") : Colors.White;
         var text = dark ? Colors.White : Color.FromArgb("#212121");
 
-        View Entry(string title, string detail, bool drawn, bool uneven)
+        View Entry(string title, string detail, bool drawn, bool uneven, bool loadMore = false)
         {
             var card = new Border
             {
@@ -34,7 +34,7 @@ public class MainPage : ContentPage
                 }
             };
             SemanticProperties.SetDescription(card, title);
-            card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => Open(drawn, uneven)) });
+            card.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => { if (loadMore) Navigation.PushAsync(new LoadMorePage(drawn, uneven)); else Open(drawn, uneven); }) });
             return card;
         }
 
@@ -51,6 +51,11 @@ public class MainPage : ContentPage
                     Entry("DrawnUI, even rows", "SkiaStack, MeasureFirst, recycled cells", true, false),
                     Entry("CollectionView, uneven rows", "MAUI, rows with a bio of 1 to 4 lines", false, true),
                     Entry("DrawnUI, uneven rows", "SkiaStack, MeasureVisible, recycled cells", true, true),
+                    new Label { Text = "Endless feed: 50 rows per page, 0.8 s network wait, next page asked 2 screens ahead", FontSize = 15, TextColor = text, Opacity = 0.8, Margin = new Thickness(0, 12, 0, 0) },
+                    Entry("CollectionView, load more", "MAUI, RemainingItemsThreshold", false, false, true),
+                    Entry("DrawnUI, load more", "SkiaStack, LoadMoreCommand, recycled cells", true, false, true),
+                    Entry("CollectionView, load more, uneven rows", "MAUI, rows with a bio of 1 to 4 lines", false, true, true),
+                    Entry("DrawnUI, load more, uneven rows", "SkiaStack, MeasureVisible, LoadMoreCommand", true, true, true),
                     new Label
                     {
                         Text = "Data, rows and the four timed phases come from the list benchmark of the HorusStudio Material Design Controls sample by Seba Cabrera.",
@@ -66,13 +71,16 @@ public class MainPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        if (_autoRunTaken || BenchAutoRun.Mode is not ("native" or "drawn"))
+        if (_autoRunTaken || BenchAutoRun.Mode is not ("native" or "drawn" or "loadmore-native" or "loadmore-drawn"))
             return;
         _autoRunTaken = true;
         Dispatcher.Dispatch(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(3)); // let the home screen settle, as a person would
-            Open(BenchAutoRun.Mode == "drawn", BenchAutoRun.Uneven);
+            if (BenchAutoRun.Mode is "loadmore-native" or "loadmore-drawn")
+                await Navigation.PushAsync(new LoadMorePage(BenchAutoRun.Mode == "loadmore-drawn", BenchAutoRun.Uneven));
+            else
+                Open(BenchAutoRun.Mode == "drawn", BenchAutoRun.Uneven);
         });
     }
 }

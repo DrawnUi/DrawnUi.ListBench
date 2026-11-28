@@ -4,6 +4,7 @@ namespace ListBench.Benchmarks;
 /// Hands-free runs, set at launch: environment variables (iOS: devicectl --environment-variables) or Android intent
 /// extras (adb shell am start ... -e BENCH_AUTORUN drawn).
 ///   BENCH_AUTORUN = native | drawn         opens that list, runs the protocol (1 cold + 14 warm runs, then one scroll)
+///                   loadmore-native | loadmore-drawn   opens the endless feed, watches 12 s of flings the host sends (adb input swipe)
 ///   BENCH_ROWS    = even (default) | uneven rows with a bio of 1 to 4 lines
 ///   BENCH_CACHE   = DrawnUI row cache (default ImageDoubleBuffered)
 /// </summary>
