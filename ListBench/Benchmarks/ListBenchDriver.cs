@@ -9,6 +9,9 @@ namespace ListBench.Benchmarks;
 /// </summary>
 public static class ListBenchDriver
 {
+    /// <summary>Bind to the first frame with rows, of the last run.</summary>
+    public static double LastRowsMs;
+
     public static void TrackRows(BenchmarkListViewModel vm, string kind, Func<bool> rowsShown)
     {
         var run = 0;
@@ -19,6 +22,7 @@ public static class ListBenchDriver
             var n = ++run;
             var ms = await ListProbe.MsUntilAsync(vm.BindStartTimestamp, rowsShown);
             ListProbe.Log(FormattableString.Invariant($"rows kind={kind} run={n} ms={ms:0.0} {ListProbe.Memory()}"));
+            LastRowsMs = ms;
         };
     }
 
@@ -56,11 +60,42 @@ public static class ListBenchDriver
         var frames = await ListProbe.ScrollAsync(ownScroll != null ? null : scroller(), sample);
         ListProbe.RenderClockOn = false;
         AllocSampler.On = false;
-        ListProbe.Log($"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {describe?.Invoke()}");
+        var line = $"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {describe?.Invoke()}";
+        ListProbe.Log(line);
+        SaveResult("scroll", kind == "drawnui", line);
         ListProbe.Log("longframes " + ListProbe.LongFrameReport());
         ListProbe.Log("alloctypes " + AllocSampler.Top(14));
         ListProbe.Log("alloc " + ListProbe.AllocationSummary() + " " + describe?.Invoke());
         Console.WriteLine("LISTBENCH autorun done");
+        BenchRunner.CheckDone();
+    }
+
+    /// <summary>
+    /// Keeps the numbers the home screen compares. DrawnUI frames are counted on its render thread (the frames it
+    /// presents), native ones on the platform frame clock: each list on the clock of its own frames.
+    /// </summary>
+    public static void SaveResult(string @case, bool drawn, string line)
+    {
+        var v = BenchResults.Parse(line);
+        double Get(string name) => drawn && v.TryGetValue("render." + name, out var r) ? r : v.GetValueOrDefault(name);
+        var result = new Dictionary<string, double>
+        {
+            ["frames"] = Get("frames"),
+            ["long"] = Get("long"),
+            ["p99"] = Get("p99"),
+        };
+        // one process per check (a BENCH_AUTORUN launch): its memory is the list's own; the in-app runner keeps
+        // every check in one process, where memory adds up and says nothing about one list
+        if (!BenchRunner.Running)
+            result["ws"] = v.TryGetValue("ws", out var ws) ? ws : v.GetValueOrDefault("render.ws"); // after the render clock on DrawnUI lines
+        if (@case == "scroll")
+            result["reload"] = Math.Round(LastRowsMs, 1);
+        else
+        {
+            result["rows"] = v.GetValueOrDefault("rows");
+            result["atEnd"] = v.GetValueOrDefault("atEndMs");
+        }
+        BenchResults.Save(@case, drawn, result);
     }
 
     private static Task WhenCanRunAsync(BenchmarkListViewModel vm)

@@ -10,9 +10,10 @@ namespace ListBench.Benchmarks;
 /// </summary>
 public static class BenchAutoRun
 {
-    public static readonly string? Mode = Read("BENCH_AUTORUN");
-    public static readonly bool Uneven = Read("BENCH_ROWS") == "uneven";
-    public static readonly string? Cache = Read("BENCH_CACHE");
+    // set at launch, or by the in-app runner before it opens each list
+    public static string? Mode { get; set; } = Read("BENCH_AUTORUN");
+    public static bool Uneven { get; set; } = Read("BENCH_ROWS") == "uneven";
+    public static string? Cache { get; set; } = Read("BENCH_CACHE");
     public static readonly string? Reserve = Read("BENCH_RESERVE"); // TEMP
 
 

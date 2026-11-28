@@ -141,6 +141,8 @@ public class LoadMorePage : ContentPage
         ListProbe.RenderClockOn = true;
         // the host starts its flings on this line
         ListProbe.Log($"scroll ready kind={kind}");
+        if (BenchRunner.Running)
+            _ = BenchRunner.FlingAsync(); // the host sends these flings when it runs the check (dev/run-all.sh)
 
         var gaps = new List<double>(2048);
         double endMs = 0;
@@ -165,9 +167,12 @@ public class LoadMorePage : ContentPage
         gaps.RemoveAt(0);
         gaps.Sort();
         var median = gaps[gaps.Count / 2];
-        ListProbe.Log(FormattableString.Invariant(
-            $"loadmore kind={kind} frames={gaps.Count} median={median:0.0} p99={gaps[(int)(gaps.Count * 0.99)]:0.0} long={gaps.Count(g => g > median * 1.5)} rows={_shown.Count} pages={_pages} atEndMs={endMs:0}{ListProbe.RenderClockSummary()} {ListProbe.Memory()}"));
+        var line = FormattableString.Invariant(
+            $"loadmore kind={kind} frames={gaps.Count} median={median:0.0} p99={gaps[(int)(gaps.Count * 0.99)]:0.0} long={gaps.Count(g => g > median * 1.5)} rows={_shown.Count} pages={_pages} atEndMs={endMs:0}{ListProbe.RenderClockSummary()} {ListProbe.Memory()}");
+        ListProbe.Log(line);
+        ListBenchDriver.SaveResult("loadmore", _drawn, line);
         Console.WriteLine("LISTBENCH autorun done");
+        BenchRunner.CheckDone();
     }
 
     private Func<bool> NativeAtEnd()
