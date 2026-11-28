@@ -119,7 +119,25 @@ public static class ListProbe
     private static readonly List<(double Gap, double Busy)> _renderFrames = new(1024);
     private static long _renderLastEnd, _renderStart;
 
-    public static void RenderFrameStarted() { if (RenderClockOn) _renderStart = Stopwatch.GetTimestamp(); }
+    /// <summary>Render thread id, known from the first frame drawn (counters use it to tell render-thread work).</summary>
+    public static volatile int RenderThreadId;
+
+    /// <summary>What happened in each DrawnUI frame: filled by the page, read when a frame ends.</summary>
+    public static Func<string>? FrameEvents;
+    private static readonly List<(double Gap, double Busy, double At, string Events)> _attributed = new(1024);
+    private static int _gc0, _gc1, _gc2;
+    private static long _clockStart;
+
+    private static long _renderAlloc, _renderAllocStart, _totalAllocStart;
+
+    public static void RenderFrameStarted()
+    {
+        RenderThreadId = Environment.CurrentManagedThreadId;
+        if (RenderClockOn) { _renderStart = Stopwatch.GetTimestamp(); _renderAllocStart = GC.GetAllocatedBytesForCurrentThread(); }
+    }
+
+    public static string AllocationSummary() => FormattableString.Invariant(
+        $"allocMB total={(GC.GetTotalAllocatedBytes(false) - _totalAllocStart) / 1048576.0:0.0} renderThread={_renderAlloc / 1048576.0:0.0}");
 
     public static void RenderFrameEnded()
     {
@@ -128,14 +146,47 @@ public static class ListProbe
         lock (_renderFrames)
         {
             if (_renderLastEnd != 0)
-                _renderFrames.Add((Ms(_renderLastEnd, now), _renderStart != 0 ? Ms(_renderStart, now) : 0));
+            {
+                var gap = Ms(_renderLastEnd, now);
+                var busy = _renderStart != 0 ? Ms(_renderStart, now) : 0;
+                _renderFrames.Add((gap, busy));
+                _renderAlloc += GC.GetAllocatedBytesForCurrentThread() - _renderAllocStart;
+                int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
+                var gc = g2 > _gc2 ? "gc2 " : g1 > _gc1 ? "gc1 " : g0 > _gc0 ? "gc0 " : "";
+                _gc0 = g0; _gc1 = g1; _gc2 = g2;
+                _attributed.Add((gap, busy, Ms(_clockStart, now), gc + FrameEvents?.Invoke()));
+            }
             _renderLastEnd = now;
         }
     }
 
     public static event Action? ScrollStarting;
 
-    public static void RenderClockReset() { lock (_renderFrames) { _renderFrames.Clear(); _renderLastEnd = 0; } ScrollStarting?.Invoke(); }
+    public static void RenderClockReset()
+    {
+        lock (_renderFrames)
+        {
+            _renderFrames.Clear(); _attributed.Clear(); _renderLastEnd = 0; _clockStart = Stopwatch.GetTimestamp();
+            _renderAlloc = 0; _totalAllocStart = GC.GetTotalAllocatedBytes(false);
+            _gc0 = GC.CollectionCount(0); _gc1 = GC.CollectionCount(1); _gc2 = GC.CollectionCount(2);
+        }
+        ScrollStarting?.Invoke();
+    }
+
+    /// <summary>The long frames (over 1.5x the median gap) with what happened in each, and counts per cause.</summary>
+    public static string LongFrameReport()
+    {
+        lock (_renderFrames)
+        {
+            if (_attributed.Count == 0) return "";
+            var median = _attributed.Select(f => f.Gap).OrderBy(g => g).ElementAt(_attributed.Count / 2);
+            var longFrames = _attributed.Where(f => f.Gap > median * 1.5).ToList();
+            var causes = longFrames.SelectMany(f => f.Events.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(e => e.Split('=')[0]).Distinct())
+                .GroupBy(c => c).Select(g => $"{g.Key}:{g.Count()}");
+            var list = string.Join(" | ", longFrames.Take(25).Select(f => FormattableString.Invariant($"t={f.At:0}ms gap={f.Gap:0} busy={f.Busy:0} {f.Events}")));
+            return $"long={longFrames.Count} causes[{string.Join(",", causes)}] frames: {list}";
+        }
+    }
 
     public static string RenderClockSummary()
     {

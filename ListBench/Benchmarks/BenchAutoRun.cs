@@ -12,6 +12,7 @@ public static class BenchAutoRun
     public static readonly string? Mode = Read("BENCH_AUTORUN");
     public static readonly bool Uneven = Read("BENCH_ROWS") == "uneven";
     public static readonly string? Cache = Read("BENCH_CACHE");
+    public static readonly string? Reserve = Read("BENCH_RESERVE"); // TEMP
 
 
     /// <summary>Warm runs after the cold one, the protocol of the original benchmark (15 total).</summary>

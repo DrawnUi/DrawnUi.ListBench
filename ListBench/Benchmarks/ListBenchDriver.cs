@@ -45,6 +45,9 @@ public static class ListBenchDriver
         // the host resets the platform frame statistics on this line (adb shell dumpsys gfxinfo <app> reset)
         ListProbe.Log($"scroll ready kind={kind}");
         await Task.Delay(TimeSpan.FromSeconds(2));
+        _ = AllocSampler.Instance;
+        AllocSampler.Reset();
+        AllocSampler.On = true;
         ListProbe.RenderClockReset();
         ListProbe.RenderClockOn = true;
         // a list that scrolls itself (DrawnUI: its own animator, inside its frames) only gets watched;
@@ -52,7 +55,11 @@ public static class ListBenchDriver
         ownScroll?.Invoke();
         var frames = await ListProbe.ScrollAsync(ownScroll != null ? null : scroller(), sample);
         ListProbe.RenderClockOn = false;
+        AllocSampler.On = false;
         ListProbe.Log($"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {describe?.Invoke()}");
+        ListProbe.Log("longframes " + ListProbe.LongFrameReport());
+        ListProbe.Log("alloctypes " + AllocSampler.Top(14));
+        ListProbe.Log("alloc " + ListProbe.AllocationSummary() + " " + describe?.Invoke());
         Console.WriteLine("LISTBENCH autorun done");
     }
 

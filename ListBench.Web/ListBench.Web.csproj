@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>disable</Nullable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <RootNamespace>ListBench.Web</RootNamespace>
+        <AssemblyName>ListBench.Web</AssemblyName>
+        <!-- Links native Skia into dotnet.native.wasm; needs the wasm-tools workload. -->
+        <WasmBuildNative>true</WasmBuildNative>
+        <!-- Content-hashed js/css names in index.html, so a redeploy is never served stale. -->
+        <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="11.0.0" PrivateAssets="all" />
+    </ItemGroup>
+
+  <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet publish -p:DrawnUiSource=C:/path/to/DrawnUi -->
+  <ItemGroup Condition="'$(DrawnUiSource)' == ''">
+    <PackageReference Include="DrawnUi.Blazor.Wasm" Version="1.11.0.1-pre1" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(DrawnUiSource)' != ''">
+    <ProjectReference Include="$(DrawnUiSource)/src/Blazor/DrawnUi.Wasm/DrawnUi.Blazor.Wasm.csproj" />
+  </ItemGroup>
+
+</Project>

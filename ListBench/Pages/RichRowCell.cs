@@ -41,6 +41,7 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
     public RichRowCell(RowPalette palette, bool withBio = false)
     {
         lock (_all) _all.Add(new WeakReference<RichRowCell>(this));
+        if (ListProbe.RenderClockOn) Interlocked.Increment(ref CreatedInScroll);
         HorizontalOptions = LayoutOptions.Fill;
         Padding = new Thickness(16, 4);
         UseCache = Enum.TryParse<SkiaCacheType>(BenchAutoRun.Cache, out var cache) ? cache : SkiaCacheType.ImageDoubleBuffered;
@@ -154,25 +155,55 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
     public static string Breakdown() => FormattableString.Invariant(
         $"rowMeasures={_measures} rowMeasureMs={_measureTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0} rowDrawMs={_renderTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency:0}");
 
+    // per-frame events for the long-frame report: work done on the render thread, bakes elsewhere
+    public static int RtMeasures, RtBinds, Bakes, PlaceholdersInFrame, CreatedInScroll, DisposedInScroll;
+
+    public override void OnDisposing()
+    {
+        if (ListProbe.RenderClockOn) Interlocked.Increment(ref DisposedInScroll);
+        base.OnDisposing();
+    }
+
+    // .NET bytes allocated during the scroll, by kind of work (each counted on the thread that did it)
+    public static long AllocMeasure, AllocBind, AllocBake;
+    static RichRowCell2Reset _reset = new();
+    sealed class RichRowCell2Reset { public RichRowCell2Reset() => ListProbe.ScrollStarting += () => { AllocMeasure = AllocBind = AllocBake = 0; CreatedInScroll = DisposedInScroll = 0; }; }
+
+    public static string Allocations() => FormattableString.Invariant(
+        $"created={CreatedInScroll} disposed={DisposedInScroll} allocMB measure={AllocMeasure / 1048576.0:0.0} bind={AllocBind / 1048576.0:0.0} bake={AllocBake / 1048576.0:0.0}");
+
+    public static string TakeFrameEvents()
+    {
+        var m = Interlocked.Exchange(ref RtMeasures, 0); var b = Interlocked.Exchange(ref RtBinds, 0); var k = Interlocked.Exchange(ref Bakes, 0);
+        return (m > 0 ? $"rtMeasure={m} " : "") + (b > 0 ? $"rtBind={b} " : "") + (k > 0 ? $"bakes={k} " : "");
+    }
+
     public override ScaledSize OnMeasuring(float widthConstraint, float heightConstraint, float scale)
     {
+        if (Environment.CurrentManagedThreadId == ListProbe.RenderThreadId) Interlocked.Increment(ref RtMeasures);
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var a0 = GC.GetAllocatedBytesForCurrentThread();
         var r = base.OnMeasuring(widthConstraint, heightConstraint, scale);
+        if (ListProbe.RenderClockOn) Interlocked.Add(ref AllocMeasure, GC.GetAllocatedBytesForCurrentThread() - a0);
         if (ListProbe.RenderClockOn) { Interlocked.Increment(ref _measures); Interlocked.Add(ref _measureTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t); }
         return r;
     }
 
     public override void Render(DrawingContext context)
     {
+        if (Environment.CurrentManagedThreadId != ListProbe.RenderThreadId) Interlocked.Increment(ref Bakes);
         Interlocked.Increment(ref Rendered);
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        var a1 = GC.GetAllocatedBytesForCurrentThread();
         base.Render(context);
+        if (ListProbe.RenderClockOn && Environment.CurrentManagedThreadId != ListProbe.RenderThreadId) Interlocked.Add(ref AllocBake, GC.GetAllocatedBytesForCurrentThread() - a1);
         if (ListProbe.RenderClockOn) Interlocked.Add(ref _renderTicks, System.Diagnostics.Stopwatch.GetTimestamp() - t);
     }
 
     public override void DrawPlaceholder(DrawingContext context)
     {
         Interlocked.Increment(ref Placeholders);
+        Interlocked.Increment(ref PlaceholdersInFrame);
         base.DrawPlaceholder(context);
     }
 
@@ -189,7 +220,14 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     protected override void SetContent(object ctx)
     {
+        if (Environment.CurrentManagedThreadId == ListProbe.RenderThreadId) Interlocked.Increment(ref RtBinds);
+        var a2 = GC.GetAllocatedBytesForCurrentThread();
         base.SetContent(ctx);
+        try { SetRow(ctx); } finally { if (ListProbe.RenderClockOn) Interlocked.Add(ref AllocBind, GC.GetAllocatedBytesForCurrentThread() - a2); }
+    }
+
+    void SetRow(object ctx)
+    {
         if (ctx is not BenchmarkItem item)
             return;
 

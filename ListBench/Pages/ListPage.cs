@@ -15,6 +15,8 @@ public partial class ListPage : ContentPage
     private readonly bool _uneven;
     private CollectionView _native;
     private SkiaScroll _scroll;
+    private SkiaStack _list;
+    private int _lastWindowStart;
     private object _shownItems;
     private bool _started;
 
@@ -66,15 +68,24 @@ public partial class ListPage : ContentPage
                 {
                     Spacing = 0,
                     RecyclingTemplate = RecyclingTemplate.Enabled,
+                    ReserveTemplates = int.TryParse(BenchAutoRun.Reserve, out var reserve) ? reserve : 0, // TEMP experiment
                     // every even row has the height of the first one; uneven rows are measured as they come
                     MeasureItemsStrategy = _uneven ? MeasuringStrategy.MeasureVisible : MeasuringStrategy.MeasureFirst,
                     ItemTemplate = new DataTemplate(() => new RichRowCell(palette, _uneven)),
                 }
                 .ObserveProperty(_vm, nameof(BenchmarkListViewModel.Items), me => me.ItemsSource = _vm.Items)
                 .WhenItemsSourceChangesApplied(me => _shownItems = me.ItemsSource)
+                .Assign(out _list)
             }.Assign(out _scroll)
         };
         canvas.WillDraw += (_, _) => ListProbe.RenderFrameStarted();
+        ListProbe.FrameEvents = () =>
+        {
+            var start = _list.ItemsWindow?.WindowStart ?? 0;
+            var slid = start != _lastWindowStart;
+            _lastWindowStart = start;
+            return RichRowCell.TakeFrameEvents() + (slid ? "slide " : "") + (Interlocked.Exchange(ref RichRowCell.PlaceholdersInFrame, 0) is var p and > 0 ? $"placeholders={p}" : "");
+        };
         canvas.WasDrawn += (_, _) => ListProbe.RenderFrameEnded();
         ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_shownItems, _vm.Items));
         return canvas;
@@ -96,7 +107,7 @@ public partial class ListPage : ContentPage
             Dispatcher.Dispatch(() => ListBenchDriver.AutoRunAsync(_vm, kind, () => _drawn
                 ? y => _scroll.ViewportOffsetY = -(float)y
                 : ListProbe.NativeScroller(_native),
-                _drawn ? () => RichRowCell.Breakdown() + " " + RichRowCell.CacheMemory() + " " + SurfacePoolMB(_scroll?.Superview) : null,
+                _drawn ? () => RichRowCell.Breakdown() + " " + RichRowCell.CacheMemory() + " " + SurfacePoolMB(_scroll?.Superview) + " " + RichRowCell.Allocations() : null,
                 _drawn ? () => (Interlocked.Exchange(ref RichRowCell.Placeholders, 0), Interlocked.Exchange(ref RichRowCell.Rendered, 0)) : null,
                 _drawn ? () =>
                 {
