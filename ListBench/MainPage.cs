@@ -10,7 +10,7 @@ namespace ListBench;
 public class MainPage : ContentPage
 {
     private bool _autoRunTaken;
-    private readonly Canvas _canvas;
+    private readonly Canvas? _canvas;
 
     private static readonly bool Dark = Application.Current?.RequestedTheme == AppTheme.Dark;
     private static readonly Color Back = Dark ? Color.FromArgb("#141218") : Colors.White;
@@ -53,9 +53,13 @@ public class MainPage : ContentPage
     {
         Title = "List Bench";
         BackgroundColor = Back;
+        // a launch for one check (BENCH_AUTORUN) shows no home screen: no canvas, so the list measured
+        // above it shares the process with nothing of DrawnUI's (GPU memory, caches)
+        if (BenchAutoRun.Mode != null)
+            return;
         Content = _canvas = new Canvas
         {
-            RenderingMode = RenderingModeType.Default,
+            RenderingMode = RenderingModeType.Accelerated,
             Gestures = GesturesMode.Enabled,
             BackgroundColor = Back,
             HorizontalOptions = LayoutOptions.Fill,
@@ -66,7 +70,8 @@ public class MainPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _canvas.Content = Build(); // results may have changed while a list was open
+        if (_canvas != null)
+            _canvas.Content = Build(); // results may have changed while a list was open
 
         if (BenchRunner.Running || _autoRunTaken || BenchAutoRun.Mode is not ("native" or "drawn" or "loadmore-native" or "loadmore-drawn"))
             return;
@@ -119,7 +124,7 @@ public class MainPage : ContentPage
                 {
                     new SkiaLabel("MAUI CollectionView against DrawnUI: same data, same rows, same view model")
                     {
-                        FontSize = 14, TextColor = Muted,
+                        FontSize = 14, TextColor = Muted, UseCache = SkiaCacheType.Image,
                     },
 
                     StartCard(complete),
@@ -141,7 +146,7 @@ public class MainPage : ContentPage
 
                     new SkiaLabel("Data, rows and the four timed phases come from the list benchmark of the HorusStudio Material Design Controls sample by Seba Cabrera.")
                     {
-                        FontSize = 12, TextColor = Muted, Margin = new Thickness(0, 12, 0, 0),
+                        FontSize = 12, TextColor = Muted, Margin = new Thickness(0, 12, 0, 0), UseCache = SkiaCacheType.Image,
                     },
                 }
             }
@@ -151,6 +156,7 @@ public class MainPage : ContentPage
     /// <summary>The way in: start every check automatically, or open a list below by hand.</summary>
     private SkiaControl StartCard(bool complete) => new SkiaShape
     {
+        UseCache = SkiaCacheType.Image, // every card and row is a bitmap: a scroll only moves bitmaps
         CornerRadius = 20,
         Padding = new Thickness(18, 16),
         HorizontalOptions = LayoutOptions.Fill,
@@ -195,6 +201,7 @@ public class MainPage : ContentPage
 
     private static SkiaControl Header(string title, string detail) => new SkiaStack
     {
+        UseCache = SkiaCacheType.Image,
         Spacing = 2,
         Margin = new Thickness(0, 12, 0, 0),
         Children = new List<SkiaControl>
@@ -216,7 +223,7 @@ public class MainPage : ContentPage
         Spacing = 8,
         Children = new List<SkiaControl>
         {
-            new SkiaLabel(title) { FontSize = 14, TextColor = Ink, Opacity = 0.85 },
+            new SkiaLabel(title) { FontSize = 14, TextColor = Ink, Opacity = 0.85, UseCache = SkiaCacheType.Image },
             new SkiaGrid
             {
                 ColumnSpacing = 8,
@@ -224,6 +231,7 @@ public class MainPage : ContentPage
                 // CollectionView left, DrawnUI right; even rows, then uneven
                 Children = BenchResults.All.Where(c => c.Case == @case).Select((c, i) => (SkiaControl)new SkiaShape
                 {
+                    UseCache = SkiaCacheType.Image,
                     CornerRadius = 16,
                     BackgroundColor = Card,
                     Padding = new Thickness(14, 12),
@@ -253,6 +261,7 @@ public class MainPage : ContentPage
 
     private static SkiaControl CheckRow(BenchCheck c, Dictionary<string, double>? r) => new SkiaGrid
     {
+        UseCache = SkiaCacheType.Image,
         ColumnSpacing = 10,
         Padding = new Thickness(0, 8),
         Children = new List<SkiaControl>
@@ -294,6 +303,7 @@ public class MainPage : ContentPage
         var metrics = (@case == "loadmore" ? LoadMoreMetrics : ScrollMetrics).Where(m => native.ContainsKey(m.Key) && drawn.ContainsKey(m.Key)).ToList();
         return new SkiaShape
         {
+            UseCache = SkiaCacheType.Image, // re-recorded while its bars grow in, then a still bitmap
             CornerRadius = 16,
             BackgroundColor = Card,
             Padding = new Thickness(16, 14),
