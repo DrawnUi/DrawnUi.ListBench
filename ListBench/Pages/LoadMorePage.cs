@@ -141,8 +141,12 @@ public class LoadMorePage : ContentPage
         ListProbe.RenderClockOn = true;
         // the host starts its flings on this line
         ListProbe.Log($"scroll ready kind={kind}");
-        if (BenchRunner.Running)
-            _ = BenchRunner.FlingAsync(); // the host sends these flings when it runs the check (dev/run-all.sh)
+        // Android: real flings, from the host (dev/run-all.sh) or from the in-app runner. iOS lets no app send itself
+        // touches, so there both lists are scrolled from code at one speed instead
+        if (!OperatingSystem.IsAndroid())
+            ScrollFromCode();
+        else if (BenchRunner.Running)
+            _ = BenchRunner.FlingAsync();
 
         var gaps = new List<double>(2048);
         double endMs = 0;
@@ -175,11 +179,55 @@ public class LoadMorePage : ContentPage
         BenchRunner.CheckDone();
     }
 
+    /// <summary>Speed of the code-driven scroll on iOS: faster than one page per network wait, as a fling.</summary>
+    public const double CodeScrollSpeed = 4000; // points per second
+
+    private void ScrollFromCode()
+    {
+        Func<double, bool> step = _drawn ? DrawnStep : NativeStep();
+        long start = Stopwatch.GetTimestamp(), last = start;
+        ListProbe.EachFrame(() =>
+        {
+            var now = Stopwatch.GetTimestamp();
+            step(CodeScrollSpeed * ListProbe.Ms(last, now) / 1000);
+            last = now;
+            return ListProbe.Ms(start, now) < WatchSeconds * 1000;
+        });
+    }
+
+    /// <summary>Moves the DrawnUI list down by up to <c>points</c>, stopping at its end.</summary>
+    private bool DrawnStep(double points)
+    {
+        var limit = -Math.Max(0, _scroll.ContentSize.Units.Height - _scroll.Viewport.Units.Height);
+        _scroll.ViewportOffsetY = (float)Math.Max(limit, _scroll.ViewportOffsetY - points);
+        return true;
+    }
+
+    /// <summary>Moves the native list down by up to <c>points</c>, stopping at its end.</summary>
+    private Func<double, bool> NativeStep()
+    {
+#if IOS || MACCATALYST
+        var list = ListProbe.FindCollectionView(_native)!;
+        return points =>
+        {
+            var max = Math.Max(0, list.ContentSize.Height - list.Bounds.Height + list.AdjustedContentInset.Bottom);
+            var y = Math.Min(max, list.ContentOffset.Y + points);
+            list.SetContentOffset(new CoreGraphics.CGPoint(list.ContentOffset.X, y), false);
+            return true;
+        };
+#else
+        return _ => false;
+#endif
+    }
+
     private Func<bool> NativeAtEnd()
     {
 #if ANDROID
         var list = (AndroidX.RecyclerView.Widget.RecyclerView)_native.Handler!.PlatformView!;
         return () => !list.CanScrollVertically(1);
+#elif IOS || MACCATALYST
+        var list = ListProbe.FindCollectionView(_native)!;
+        return () => list.ContentOffset.Y >= list.ContentSize.Height - list.Bounds.Height + list.AdjustedContentInset.Bottom - 1;
 #else
         return () => false;
 #endif

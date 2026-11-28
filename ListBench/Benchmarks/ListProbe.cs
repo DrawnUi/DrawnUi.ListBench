@@ -237,7 +237,7 @@ public static class ListProbe
     }
 
 #if IOS || MACCATALYST
-    private static UIKit.UICollectionView? FindCollectionView(CollectionView view)
+    internal static UIKit.UICollectionView? FindCollectionView(CollectionView view)
     {
         static UIKit.UICollectionView? Find(UIKit.UIView v)
         {
