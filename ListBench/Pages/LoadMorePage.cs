@@ -30,6 +30,7 @@ public class LoadMorePage : ContentPage
     private List<BenchmarkItem> _all = new();
     private CollectionView _native;
     private SkiaScroll _scroll;
+    private Canvas? _canvas;
     private bool _loading, _started;
     private long _watchStart;
     private int _pages;
@@ -72,7 +73,7 @@ public class LoadMorePage : ContentPage
     private View CreateDrawnList()
     {
         var palette = RowPalette.Current();
-        return new Canvas
+        return _canvas = new Canvas
         {
             RenderingMode = RenderingModeType.Accelerated,
             Gestures = GesturesMode.Enabled,
@@ -119,6 +120,17 @@ public class LoadMorePage : ContentPage
         _pages++;
         _status.Text = $"{_shown.Count} rows, {_pages} pages loaded";
         _loading = false;
+    }
+
+    /// <summary>
+    /// Closed: the drawn list goes now (its cached rows, surfaces, GPU textures), not when a finalizer gets to it,
+    /// so the next list measured in this process does not carry this one's memory.
+    /// </summary>
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (args.NavigationType == NavigationType.Pop && _canvas != null)
+            _canvas.Content = null; // the canvas disposes the tree it drew
     }
 
     protected override async void OnAppearing()

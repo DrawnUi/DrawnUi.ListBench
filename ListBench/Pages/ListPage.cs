@@ -15,6 +15,7 @@ public partial class ListPage : ContentPage
     private readonly bool _uneven;
     private CollectionView _native;
     private SkiaScroll _scroll;
+    private Canvas? _canvas;
     private SkiaStack _list;
     private int _lastWindowStart;
     private object _shownItems;
@@ -54,7 +55,7 @@ public partial class ListPage : ContentPage
     private View CreateDrawnList()
     {
         var palette = RowPalette.Current();
-        var canvas = new Canvas
+        var canvas = _canvas = new Canvas
         {
             RenderingMode = RenderingModeType.Accelerated,
             Gestures = GesturesMode.Enabled,
@@ -89,6 +90,17 @@ public partial class ListPage : ContentPage
         canvas.WasDrawn += (_, _) => ListProbe.RenderFrameEnded();
         ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_shownItems, _vm.Items));
         return canvas;
+    }
+
+    /// <summary>
+    /// Closed: the drawn list goes now (its cached rows, surfaces, GPU textures), not when a finalizer gets to it,
+    /// so the next list measured in this process does not carry this one's memory.
+    /// </summary>
+    protected override void OnNavigatedFrom(NavigatedFromEventArgs args)
+    {
+        base.OnNavigatedFrom(args);
+        if (args.NavigationType == NavigationType.Pop && _canvas != null)
+            _canvas.Content = null; // the canvas disposes the tree it drew
     }
 
     protected override void OnAppearing()
