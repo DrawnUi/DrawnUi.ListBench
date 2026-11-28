@@ -18,7 +18,9 @@ public class MainPage : ContentPage
     private static readonly Color Ink = Dark ? Colors.White : Color.FromArgb("#212121");
     private static readonly Color Muted = Dark ? Color.FromArgb("#B0A9BA") : Color.FromArgb("#625B71");
     private static readonly Color Line = Dark ? Color.FromArgb("#3B3842") : Color.FromArgb("#E2DAEA");
-    private static readonly Color NativeColor = Color.FromArgb("#9E9E9E");
+    // CollectionView in the .NET MAUI purple, DrawnUI in blue to mint
+    private static readonly Color NativeColor = Color.FromArgb("#8A63F0");
+    private static readonly Color NativeColor2 = Color.FromArgb("#E879C9");
     private static readonly Color DrawnColor = Color.FromArgb("#2E7BF6");
     private static readonly Color DrawnColor2 = Color.FromArgb("#5EE7C4");
     private static readonly Color Done = Color.FromArgb("#43A047");
@@ -245,7 +247,7 @@ public class MainPage : ContentPage
                             Spacing = 2,
                             Children = new List<SkiaControl>
                             {
-                                new SkiaLabel(Name(c)) { FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = c.Drawn ? DrawnColor : Ink },
+                                new SkiaLabel(Name(c)) { FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = c.Drawn ? DrawnColor : NativeColor },
                                 new SkiaLabel(Detail(c)) { FontSize = 12, TextColor = Muted },
                             }
                         },
@@ -289,7 +291,7 @@ public class MainPage : ContentPage
     private static SkiaControl Comparison(Dictionary<BenchCheck, Dictionary<string, double>?> results) => new SkiaStack
     {
         Spacing = 12,
-        Children = new List<SkiaControl> { Header("Results", "Last result of each check. Bars: grey CollectionView, blue DrawnUI. Memory shows only for checks run one launch each, from the PC: dev/run-all.sh") }
+        Children = new List<SkiaControl> { Header("Results", "Last result of each check. Bars: purple CollectionView, blue DrawnUI. Memory shows only for checks run one launch each, from the PC: dev/run-all.sh") }
             .Concat(from @case in new[] { "scroll", "loadmore" }
                     from rows in new[] { "even", "uneven" }
                     select Group(@case, rows,
@@ -372,15 +374,12 @@ public class MainPage : ContentPage
                         HorizontalOptions = LayoutOptions.Fill,
                         AnchorX = 0,
                         ScaleX = 0.01, // grows to its share of the longest bar: a transform, no layout pass
-                        BackgroundColor = drawn ? null : NativeColor,
-                        FillGradient = drawn
-                            ? new SkiaGradient
-                            {
-                                Type = GradientType.Linear,
-                                StartXRatio = 0, StartYRatio = 0, EndXRatio = 1, EndYRatio = 0,
-                                Colors = new List<Color> { DrawnColor, DrawnColor2 },
-                            }
-                            : null,
+                        FillGradient = new SkiaGradient
+                        {
+                            Type = GradientType.Linear,
+                            StartXRatio = 0, StartYRatio = 0, EndXRatio = 1, EndYRatio = 0,
+                            Colors = drawn ? new List<Color> { DrawnColor, DrawnColor2 } : new List<Color> { NativeColor, NativeColor2 },
+                        },
                     }
                     .Animate(0.8, (me, animator, v, dt) => me.ScaleX = Math.Max(0.01, ratio * v),
                         easing: Easing.CubicOut, delaySeconds: 0.05 * index),
