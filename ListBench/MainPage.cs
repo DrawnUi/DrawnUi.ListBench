@@ -133,7 +133,7 @@ public class MainPage : ContentPage
 
                     Header("Lists", "Open one to try it by hand"),
                     Section("10,000 rows", "scroll"),
-                    Section("Endless feed: 50 rows per page, 0.8 s network wait, next page asked 2 screens ahead", "loadmore"),
+                    Section("Endless feed: 50 rows per page, 0.8 s network wait, next page asked 20 rows ahead", "loadmore"),
 
                     Header("Checks", complete
                         ? "All checks have a result"

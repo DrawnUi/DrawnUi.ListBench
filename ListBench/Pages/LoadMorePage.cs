@@ -8,13 +8,16 @@ using ListBench.ViewModels;
 namespace ListBench.Pages;
 
 /// <summary>
-/// An endless feed: the list starts with one page of rows and asks for the next page about two screens before its
+/// An endless feed: the list starts with one page of rows and asks for the next page 20 rows before its
 /// end; each page arrives after a simulated network wait. Same rows, page size, wait and threshold for the MAUI
 /// CollectionView (RemainingItemsThreshold) and the DrawnUI list (LoadMoreCommand + LoadMoreOffset).
 /// </summary>
 public class LoadMorePage : ContentPage
 {
     public const int PageSize = 50;
+
+    /// <summary>Both lists ask for the next page this many rows before their end (CollectionView counts rows, DrawnUI points).</summary>
+    public const int RowsAhead = 20;
     public static readonly TimeSpan NetworkWait = TimeSpan.FromMilliseconds(800);
 
     /// <summary>How long the hands-free run watches the flings the host sends.</summary>
@@ -59,8 +62,7 @@ public class LoadMorePage : ContentPage
             ItemsLayout = LinearItemsLayout.Vertical,
             ItemTemplate = (DataTemplate)templates[_uneven ? "UnevenRowTemplate" : "RichRowTemplate"],
             ItemsSource = _shown,
-            // about two screens of rich rows
-            RemainingItemsThreshold = 20,
+            RemainingItemsThreshold = RowsAhead,
         };
         _native.RemainingItemsThresholdReached += (_, _) => LoadMore();
 
@@ -90,9 +92,18 @@ public class LoadMorePage : ContentPage
                     ItemsSource = _shown,
                 }
             }
-            .Adapt(me => me.LoadMoreOffset = (float)(2 * DeviceDisplay.MainDisplayInfo.Height / DeviceDisplay.MainDisplayInfo.Density)) // about two screens
+            .Adapt(me => me.LoadMoreOffset = (float)(2 * DeviceDisplay.MainDisplayInfo.Height / DeviceDisplay.MainDisplayInfo.Density)) // until rows are measured
             .Assign(out _scroll)
         };
+    }
+
+    /// <summary>DrawnUI's distance in points for <see cref="RowsAhead"/> rows, from the rows measured so far.</summary>
+    private async void SetDistanceFromRows()
+    {
+        while (_scroll.ContentSize.Units.Height <= 0)
+            await Task.Delay(50);
+        _scroll.LoadMoreOffset = (float)(RowsAhead * _scroll.ContentSize.Units.Height / _shown.Count);
+        ListProbe.Log(FormattableString.Invariant($"loadmore distance={_scroll.LoadMoreOffset:0}pt"));
     }
 
     private async void LoadMore()
@@ -124,6 +135,8 @@ public class LoadMorePage : ContentPage
         _all = _source.Items.ToList();
         foreach (var item in _all.Take(PageSize))
             _shown.Add(item);
+        if (_drawn)
+            SetDistanceFromRows();
         _status.Text = $"{_shown.Count} rows, first page";
 
         if (BenchAutoRun.Mode is "loadmore-native" or "loadmore-drawn")
