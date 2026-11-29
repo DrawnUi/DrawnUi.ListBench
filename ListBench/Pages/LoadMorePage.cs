@@ -43,7 +43,7 @@ public class LoadMorePage : BenchPage
         var dark = Application.Current?.RequestedTheme == AppTheme.Dark;
         BackgroundColor = dark ? Color.FromArgb("#141218") : Colors.White;
 
-        _status = new Label { FontSize = 13, Margin = new Thickness(16, 8), TextColor = dark ? Colors.White : Color.FromArgb("#212121"), Text = "loading data…" };
+        _status = new Label { FontSize = 13, Margin = new Thickness(16, 8), HeightRequest = 20, MaxLines = 1, VerticalTextAlignment = TextAlignment.Center,TextColor = dark ? Colors.White : Color.FromArgb("#212121"), Text = "loading data…" };
         var list = drawn ? CreateDrawnList() : CreateNativeList();
         Content = new Grid
         {

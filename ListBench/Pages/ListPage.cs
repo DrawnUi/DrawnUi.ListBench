@@ -143,15 +143,17 @@ public class StatsHeader : Border
         BackgroundColor = dark ? Color.FromArgb("#2B2930") : Color.FromArgb("#F3EDF7");
         Margin = new Thickness(16, 8);
         Padding = new Thickness(16, 12);
+        // one height in every run and in the Flutter / Rust twins: the list gets the same room whatever the numbers say
+        HeightRequest = 166;
 
         Label Line(string path, double size, bool bold = false)
         {
-            var label = new Label { FontSize = size, TextColor = text, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None };
+            var label = new Label { FontSize = size, TextColor = text, FontAttributes = bold ? FontAttributes.Bold : FontAttributes.None, MaxLines = 1 };
             label.SetBinding(Label.TextProperty, path);
             return label;
         }
 
-        var phases = new Label { FontSize = 12, TextColor = text, Opacity = 0.8 };
+        var phases = new Label { FontSize = 12, TextColor = text, Opacity = 0.8, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation };
         phases.SetBinding(Label.TextProperty, new MultiBinding
         {
             StringFormat = "JSON {0} · LINQ {1} · Dates {2} · Bind {3}",
