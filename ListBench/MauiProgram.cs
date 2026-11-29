@@ -34,6 +34,15 @@ public static class MauiProgram
                 fonts.AddFont("OpenSans-Semibold.ttf", "FontTextTitle");
             });
 
+#if ANDROID
+        // CollectionView row labels without the TextView font padding: rows as tall as the drawn ones (RowLabel)
+        Microsoft.Maui.Handlers.LabelHandler.Mapper.AppendToMapping("RowLabelFontPadding", (handler, view) =>
+        {
+            if (view is ListBench.Resources.Templates.RowLabel)
+                handler.PlatformView.SetIncludeFontPadding(false);
+        });
+#endif
+
 #if DEBUG
         builder.Logging.AddDebug();
 #endif
