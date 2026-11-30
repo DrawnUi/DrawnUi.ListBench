@@ -22,13 +22,13 @@ Blackview BV8800 (90 Hz screen), Android, Release builds, 3 or more runs each, D
 | Frames drawn (450 = every frame)<br><sub>smoothness: 450 means a new picture on every screen refresh</sub> | all | all | 437–447 | 407–425 |
 | Late frames<br><sub>stutters: moments the picture froze for at least one refresh</sub> | 5–6 | 0 | 5–7 | 10–16 |
 | Slowest 1% of frames<br><sub>worst hitches: 11 ms looks smooth, 100 ms is a freeze you see</sub> | 17–21 ms | 12 ms | 18–27 ms | 36–57 ms |
-| Rows on screen after reload<br><sub>from new data to rows on screen</sub> | 19–31 ms | 10–11 ms | 71–79 ms | 118–125 ms |
+| Rows on screen after reload<br><sub>from new data to rows on screen</sub> | 22–24 ms | 11 ms | 66–81 ms | 102–119 ms |
 | Memory | 226 MB | 224 MB | 623–650 MB | 313–319 MB |
 | **Rows of different heights** | | | | |
 | Frames drawn (450 = every frame) | all | all | 434–453 | 422–441 |
 | Late frames | 2–5 | 1 | 5–9 | 9–12 |
 | Slowest 1% of frames | 14–17 ms | 12 ms | 17–28 ms | 21–61 ms |
-| Rows on screen after reload | 13–25 ms | 9–12 ms | 91–110 ms | 110–136 ms |
+| Rows on screen after reload | 16–19 ms | 10–11 ms | 97–129 ms | 105–120 ms |
 | Memory | 225 MB | 290 MB | 651–695 MB | 317–335 MB |
 | **Endless feed, 50-row pages, 12 s of flings** | | | | |
 | Late frames | 0–2 | 0 | 9–15 | 16–20 |
