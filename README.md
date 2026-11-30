@@ -14,25 +14,25 @@ All three use same data, same row design and size, same header, and same measure
 
 ## Results: four lists on one phone
 
-Blackview BV8800 (90 Hz screen), Android, Release builds, 3 runs each. Lower is better, except frames drawn.
+Blackview BV8800 (90 Hz screen), Android, Release builds, 3 or more runs each, DrawnUI for .NET from NuGet 1.11.0.2. Lower is better, except frames drawn.
 
-| | DrawnUI for Rust | Flutter | DrawnUI for .NET MAUI | MAUI CollectionView |
+| | Flutter | DrawnUI for Rust | DrawnUI for .NET MAUI | MAUI CollectionView |
 |---|---|---|---|---|
 | **Rows of one height** | | | | |
-| Frames drawn (450 = every frame) | all | all | 442–447 | 408–432 |
-| Late frames | 0 | 5–6 | 5–7 | 8–13 |
-| Slowest 1% of frames | 12 ms | 17–21 ms | 18–26 ms | 48–83 ms |
-| Rows on screen after reload | 10–11 ms | 19–31 ms | 80–84 ms | 102–107 ms |
-| Memory | 224 MB | 226 MB | 658 MB | 320 MB |
+| Frames drawn (450 = every frame) | all | all | 437–447 | 407–425 |
+| Late frames | 5–6 | 0 | 5–7 | 10–16 |
+| Slowest 1% of frames | 17–21 ms | 12 ms | 18–27 ms | 36–57 ms |
+| Rows on screen after reload | 19–31 ms | 10–11 ms | 71–79 ms | 118–125 ms |
+| Memory | 226 MB | 224 MB | 623–650 MB | 313–319 MB |
 | **Rows of different heights** | | | | |
-| Frames drawn (450 = every frame) | all | all | 430–436 | 405–428 |
-| Late frames | 1 | 2–5 | 10–15 | 8–13 |
-| Slowest 1% of frames | 12 ms | 14–17 ms | 32–52 ms | 30–97 ms |
-| Rows on screen after reload | 9–12 ms | 13–25 ms | 98–113 ms | 85–150 ms |
-| Memory | 290 MB | 225 MB | 707 MB | 330 MB |
+| Frames drawn (450 = every frame) | all | all | 434–453 | 422–441 |
+| Late frames | 2–5 | 1 | 5–9 | 9–12 |
+| Slowest 1% of frames | 14–17 ms | 12 ms | 17–28 ms | 21–61 ms |
+| Rows on screen after reload | 13–25 ms | 9–12 ms | 91–110 ms | 110–136 ms |
+| Memory | 225 MB | 290 MB | 651–695 MB | 317–335 MB |
 | **Endless feed, 50-row pages, 12 s of flings** | | | | |
-| Late frames | 0 | 0–2 | 7–8 | 12–22 |
-| Waiting at list end | 0–0.2 s | 0–0.4 s | 0–0.5 s | 1.0–2.7 s |
+| Late frames | 0–2 | 0 | 9–15 | 16–20 |
+| Waiting at list end | 0–0.4 s | 0–0.2 s | 0–0.3 s | 1.7–3.1 s |
 
 DrawnUI for Rust against Flutter in more detail, app start included: [DrawnUi.ListBench.Rust](https://github.com/taublast/DrawnUi.ListBench.Rust).
 
