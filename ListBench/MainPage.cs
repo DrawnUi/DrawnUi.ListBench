@@ -53,7 +53,7 @@ public class MainPage : ContentPage
 
     public MainPage()
     {
-        Title = "List Bench";
+        Title = "List Benchmarks";
         BackgroundColor = Back;
         // a launch for one check (BENCH_AUTORUN) shows no home screen: no canvas, so the list measured
         // above it shares the process with nothing of DrawnUI's (GPU memory, caches)

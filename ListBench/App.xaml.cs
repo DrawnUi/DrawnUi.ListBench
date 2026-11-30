@@ -11,7 +11,7 @@ public partial class App : Application
     {
         return new Window(new LightNavigation.LightNavigationPage(new MainPage()))
         {
-            Title = "List Bench"
+            Title = "List Benchmarks"
         };
     }
 }

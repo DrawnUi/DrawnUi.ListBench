@@ -14,7 +14,7 @@
 
         <RootNamespace>ListBench</RootNamespace>
         <AssemblyName>ListBench</AssemblyName>
-        <ApplicationTitle>List Bench</ApplicationTitle>
+        <ApplicationTitle>List Benchmarks</ApplicationTitle>
         <ApplicationId>com.drawnui.listbench</ApplicationId>
         <ApplicationIdGuid>3d7a1e52-9c04-4f6b-8a2d-5e1b7c90f4a3</ApplicationIdGuid>
         <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
