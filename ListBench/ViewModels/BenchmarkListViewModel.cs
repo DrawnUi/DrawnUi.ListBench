@@ -258,7 +258,7 @@ public partial class BenchmarkListViewModel : ObservableObject
         HasResult = true;
 
         _runCount++;
-        RunLabel = _runCount == 1 ? "cold" : $"warm #{_runCount}";
+        RunLabel = _runCount == 1 ? "to load data, cold" : $"to load data, warm #{_runCount}";
 
         // One log line per run (prefix LISTBENCH) so runs can be harvested on iOS,
         // where the screen can't be read with uiautomator like on Android.
