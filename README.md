@@ -1,6 +1,6 @@
 # DrawnUi.ListBench
 
-10,000 rows in a .NET MAUI app: a MAUI `CollectionView` against a DrawnUI list with the same data, the same look and the same view model. Even rows (all one height) and uneven rows (a bio of 1 to 4 lines).
+10,000 rows in a .NET MAUI app: a MAUI `CollectionView` against a DrawnUI list with the same data, the same look and the same view model. Even rows (all same height) and uneven rows (a bio of 1 to 4 lines).
 
 It's one of three twin apps that run the same benchmark:
 
@@ -18,7 +18,7 @@ Blackview BV8800 (90 Hz screen), Android, Release builds, 3 or more runs each, D
 
 | | Flutter | DrawnUI for Rust | DrawnUI for .NET MAUI | MAUI CollectionView |
 |---|---|---|---|---|
-| **Rows of one height** | | | | |
+| **Rows of same height** | | | | |
 | Frames drawn (450 = every frame)<br><sub>smoothness: 450 means a new picture on every screen refresh</sub> | all | all | 437–447 | 407–425 |
 | Late frames<br><sub>stutters: moments the picture froze for at least one refresh</sub> | 5–6 | 0 | 5–7 | 10–16 |
 | Slowest 1% of frames<br><sub>worst hitches: 11 ms looks smooth, 100 ms is a freeze you see</sub> | 17–21 ms | 12 ms | 18–27 ms | 36–57 ms |
