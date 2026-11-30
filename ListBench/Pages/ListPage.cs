@@ -18,6 +18,9 @@ public partial class ListPage : BenchPage
     private SkiaStack _list;
     private int _lastWindowStart;
     private object _shownItems;
+    // the items of the first canvas frame that drew rows, none of them a placeholder, after ItemsSource was applied
+    private volatile object _drawnItems;
+    private int _renderedAtFrameStart, _placeholdersAtFrameStart;
     private bool _started;
 
     public ListPage(bool drawn, bool uneven)
@@ -78,7 +81,12 @@ public partial class ListPage : BenchPage
                 .Assign(out _list)
             }.Assign(out _scroll)
         };
-        canvas.WillDraw += (_, _) => ListProbe.RenderFrameStarted();
+        canvas.WillDraw += (_, _) =>
+        {
+            ListProbe.RenderFrameStarted();
+            _renderedAtFrameStart = RichRowCell.Rendered;
+            _placeholdersAtFrameStart = RichRowCell.Placeholders;
+        };
         ListProbe.FrameEvents = () =>
         {
             var start = _list.ItemsWindow?.WindowStart ?? 0;
@@ -86,8 +94,16 @@ public partial class ListPage : BenchPage
             _lastWindowStart = start;
             return RichRowCell.TakeFrameEvents() + (slid ? "slide " : "") + (Interlocked.Exchange(ref RichRowCell.PlaceholdersInFrame, 0) is var p and > 0 ? $"placeholders={p}" : "");
         };
-        canvas.WasDrawn += (_, _) => ListProbe.RenderFrameEnded();
-        ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_shownItems, _vm.Items));
+        canvas.WasDrawn += (_, _) =>
+        {
+            ListProbe.RenderFrameEnded();
+            var shown = _shownItems;
+            if (shown != null && !ReferenceEquals(_drawnItems, shown)
+                && RichRowCell.Rendered > _renderedAtFrameStart && RichRowCell.Placeholders == _placeholdersAtFrameStart)
+                _drawnItems = shown;
+        };
+        // stops on the frame after the one that drew the new rows, as the CollectionView, Rust and Flutter checks do
+        ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_drawnItems, _vm.Items));
         return canvas;
     }
 
