@@ -21,7 +21,7 @@
 
   <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet publish -p:DrawnUiSource=C:/path/to/DrawnUi -->
   <ItemGroup Condition="'$(DrawnUiSource)' == ''">
-    <PackageReference Include="DrawnUi.Blazor.Wasm" Version="1.11.0.1-pre1" />
+    <PackageReference Include="DrawnUi.Blazor.Wasm" Version="1.11.0.2" />
   </ItemGroup>
   <ItemGroup Condition="'$(DrawnUiSource)' != ''">
     <ProjectReference Include="$(DrawnUiSource)/src/Blazor/DrawnUi.Wasm/DrawnUi.Blazor.Wasm.csproj" />
