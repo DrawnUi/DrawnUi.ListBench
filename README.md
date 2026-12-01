@@ -63,7 +63,7 @@ adb logcat | grep LISTBENCH
 
 - `BENCH_AUTORUN`: `native` or `drawn`
 - `BENCH_ROWS`: `even` (default) or `uneven`
-- `BENCH_CACHE`: DrawnUI row cache, `ImageDoubleBuffered` by default
+- `BENCH_CACHE`: DrawnUI row cache, `ImageDoubleBuffered` when not given; the results above use `Image`, the default of `dev/run-all.sh`
 
 On iOS the same names go in as environment variables (`devicectl device process launch --environment-variables`). Without them the app opens a menu of the four lists.
 
