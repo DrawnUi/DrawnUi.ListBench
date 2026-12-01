@@ -7,8 +7,8 @@ It's one of three twin apps that run the same benchmark:
 | App | Built with | Repo |
 |---|---|---|
 | .NET MAUI | DrawnUI for .NET list and MAUI `CollectionView` in one app | this repo |
-| DrawnUI for Rust | `drawnui` crate, Skia, Vulkan | [DrawnUi.ListBench.Rust](https://github.com/taublast/DrawnUi.ListBench.Rust) |
-| Flutter | Flutter 3.50 `ListView.builder` | [DrawnUi.ListBench.Flutter](https://github.com/taublast/DrawnUi.ListBench.Flutter) |
+| DrawnUI for Rust | `drawnui` crate, Skia, Vulkan | [DrawnUi.ListBench.Rust](https://github.com/DrawnUi/DrawnUi.ListBench.Rust) |
+| Flutter | Flutter 3.50 `ListView.builder` | [DrawnUi.ListBench.Flutter](https://github.com/DrawnUi/DrawnUi.ListBench.Flutter) |
 
 All three use same data, same row design and size, same header, and same measurements.
 
@@ -34,7 +34,7 @@ Blackview BV8800 (90 Hz screen), Android, Release builds, 3 or more runs each, D
 | Late frames | 0–2 | 0 | 9–15 | 16–20 |
 | Waiting at list end<br><sub>time at the end of the feed before the next page shows</sub> | 0–0.4 s | 0–0.2 s | 0–0.3 s | 1.7–3.1 s |
 
-DrawnUI for Rust against Flutter in more detail, app start included: [DrawnUi.ListBench.Rust](https://github.com/taublast/DrawnUi.ListBench.Rust).
+DrawnUI for Rust against Flutter in more detail, app start included: [DrawnUi.ListBench.Rust](https://github.com/DrawnUi/DrawnUi.ListBench.Rust).
 
 ## Credit
 
