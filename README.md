@@ -55,6 +55,8 @@ Report the median of several runs, never a single frame.
 
 You need the .NET 11 SDK with the MAUI workload (`dotnet workload install maui`) and the Android SDK. DrawnUI comes from NuGet (`DrawnUi.Maui`, `DrawnUi.Blazor.Wasm` for the browser twin in `ListBench.Web`).
 
+The browser twin is live at [listbenchblazor.drawnui.net](https://listbenchblazor.drawnui.net) (Blazor WebAssembly, compiled ahead of time, rows cached on the GPU). Add `?rows=uneven` for rows of different heights or `?cache=Image` to compare; results go to the browser console as `WEBBENCH` lines.
+
 ```
 dotnet build ListBench/ListBench.csproj -f net11.0-android -c Release -t:Install
 adb shell am start -n com.drawnui.listbench/crc649b2b810a6bcb1f5f.MainActivity -e BENCH_AUTORUN drawn -e BENCH_ROWS uneven
