@@ -22,7 +22,7 @@ public partial class MainPage
     private SkiaStack _list = default!;
     private object? _shownItems;
     private bool _uneven;
-    private SkiaCacheType _cache = SkiaCacheType.Image;
+    private SkiaCacheType _cache = SkiaCacheType.GPU; // no background thread in the browser: GPU rows win there; ?cache=Image to compare
 
     protected override void OnInitialized()
     {
