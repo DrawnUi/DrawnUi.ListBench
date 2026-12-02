@@ -6,9 +6,9 @@ namespace ListBench.Web;
 
 /// <summary>
 /// The 10k-row list benchmark on the web: the same rows as the app (from the HorusStudio Material Design Controls
-/// sample benchmark by Seba Cabrera), even (MeasureFirst) or uneven (MeasureVisible), recycled cells. On load it binds a new
-/// 10k list 6 times (rows on screen after each), then scrolls 20000 pt in 5 s by steps and logs frames, all as
-/// "WEBBENCH" console lines. Query: ?rows=uneven&cache=Image|Operations|GPU.
+/// sample benchmark by Seba Cabrera), even (MeasureFirst) or uneven (MeasureVisible), recycled cells. It opens the 10k list
+/// to scroll by hand. With ?bench=list it binds a new 10k list 6 times (rows on screen after each), then scrolls 20000 pt
+/// in 5 s by steps and logs frames, all as "WEBBENCH" console lines. Query: ?bench=list&rows=uneven&cache=Image|Operations|GPU.
 /// </summary>
 public partial class MainPage
 {
@@ -32,7 +32,14 @@ public partial class MainPage
         if (Enum.TryParse<SkiaCacheType>(cacheName, out var cache))
             _cache = cache;
         _content = CreateContent();
-        _ = RunAsync();
+        _ = query.Contains("bench=list") ? RunAsync() : ShowAsync();
+    }
+
+    private async Task ShowAsync()
+    {
+        while (_scroll.Superview is not DrawnView)
+            await Task.Delay(50);
+        _list.ItemsSource = new ObservableCollection<WebItem>(WebItem.Generate(10000, 0));
     }
 
     private SkiaControl CreateContent() => new SkiaScroll
