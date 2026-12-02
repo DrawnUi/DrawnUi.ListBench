@@ -1,261 +1,565 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Input;
+using DrawnUi.Models;
+using ListBench.Models;
 using Microsoft.AspNetCore.Components;
 
 namespace ListBench.Web;
 
 /// <summary>
-/// The 10k-row list benchmark on the web: the same rows as the app (from the HorusStudio Material Design Controls
-/// sample benchmark by Seba Cabrera), even (MeasureFirst) or uneven (MeasureVisible), recycled cells. It opens the 10k list
-/// to scroll by hand. With ?bench=list it binds a new 10k list 6 times (rows on screen after each), then scrolls 20000 pt
-/// in 5 s by steps and logs frames, all as "WEBBENCH" console lines. Query: ?bench=list&rows=uneven&cache=Image|Operations|GPU.
+/// The Blazor twin of the list bench, the same app as the Rust and Flutter twins: a menu of four checks; a check is an
+/// app bar, the result of the last run with the Run benchmark button (or the feed's status line) and the 10k list.
+/// Page address: ?bench=view|list|loadmore&amp;rows=even|uneven opens a check at launch (view: one cold run; list: the
+/// hands-free protocol, 1 cold + 14 warm runs then one scroll; loadmore: the feed, watching 12 s of flings the host
+/// sends), logged as "LISTBENCH" console lines. ?cache=Image|Operations|GPU picks the row cache (GPU by default: the
+/// browser has no background thread to draw Image rows ahead).
 /// </summary>
 public partial class MainPage
 {
     [Inject] NavigationManager Nav { get; set; } = default!;
 
+    private enum Mode { List, LoadMore }
+
+    private const int WarmRuns = 14;
+    private const double HumanPauseMs = 1200;
+    private const double ScrollDistance = 20_000; // points, about 250 rich rows
+    private const double ScrollMs = 5_000;
+    private const int PageSize = 50;
+    private const int RowsAhead = 20;
+    private const int NetworkWaitMs = 800;
+    private const double WatchMs = 12_000;
+
+    // Material icons as BenchFlutter draws them (glyphs of Flutter's MaterialIcons-Regular font, 512 units).
+    private const string IconViewAgenda = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M405 277H107C83 277 64 297 64 320V405C64 429 83 448 107 448H405C429 448 448 429 448 405V320C448 297 429 277 405 277ZM405 405H107V320H405V405ZM405 64H107C83 64 64 83 64 107V192C64 215 83 235 107 235H405C429 235 448 215 448 192V107C448 83 429 64 405 64ZM405 192H107V107H405V192Z"/></svg>""";
+    private const string IconNotes = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M64 384H320V341H64V384ZM64 128V171H448V128H64ZM64 277H448V235H64V277Z"/></svg>""";
+    private const string IconDynamicFeed = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M171 171H128V320C128 343 147 363 171 363H363V320H171V171ZM427 64H256C233 64 213 83 213 107V235C213 258 233 277 256 277H427C450 277 469 258 469 235V107C469 83 450 64 427 64ZM427 235H256V149H427V235ZM85 256H43V405C43 429 62 448 85 448H277V405H85V256Z"/></svg>""";
+    private const string IconPlaylistAdd = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M299 213H64V256H299V213ZM299 128H64V171H299V128ZM384 299V213H341V299H256V341H341V427H384V341H469V299H384ZM64 341H213V299H64V341Z"/></svg>""";
+    private const string IconChevronRight = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M213 128 183 158 281 256 183 354 213 384 341 256 213 128Z"/></svg>""";
+    private const string IconArrowBack = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M427 235H167L286 115L256 85L85 256L256 427L286 397L167 277H427V235Z"/></svg>""";
+
     private SkiaControl _content = default!;
-    private readonly Color _background = Color.Parse("#141218");
+    private readonly Color _background = Theme.Page;
     private readonly GesturesMode _gestures = GesturesMode.Lock;
 
+    private SkiaCacheType _cache = SkiaCacheType.GPU;
+    private Mode _mode;
+    private bool _uneven, _fromMenu;
+    private int _session; // a new check, or back to the menu, ends whatever the previous one still had running
+
+    private SkiaLayout _menu = default!, _benchHost = default!;
     private SkiaScroll _scroll = default!;
-    private SkiaStack _list = default!;
-    private object? _shownItems;
-    private bool _uneven;
-    private SkiaCacheType _cache = SkiaCacheType.GPU; // no background thread in the browser: GPU rows win there; ?cache=Image to compare
+    private SkiaLayout _list = default!;
+    private SkiaShape _runButton = default!;
+    private SkiaLabel _total = default!, _runLabel = default!, _throughput = default!, _phases = default!, _runText = default!, _status = default!;
+
+    private ObservableCollection<BenchmarkItem> _items = new();
+    private List<BenchmarkItem> _all = new();
+    private bool _loading, _revealing, _pageBusy;
+    private int _runs, _pages;
+    private long _bindAt;
+    private double _lastRowsMs;
+
+    // frame clock: gap between drawn frames and the time each frame took, while on
+    private readonly List<double> _gaps = new(2048), _busy = new(2048);
+    private long _frameStart, _lastFrameEnd;
+    private bool _clockOn;
+    private double _atEndMs;
+    private int _binds0;
+
+    private bool Idle => !_loading && !_revealing;
 
     protected override void OnInitialized()
     {
         var query = new Uri(Nav.Uri).Query;
-        _uneven = query.Contains("rows=uneven");
-        var cacheName = System.Text.RegularExpressions.Regex.Match(query, "cache=(\\w+)").Groups[1].Value;
-        if (Enum.TryParse<SkiaCacheType>(cacheName, out var cache))
+        string Param(string name) => System.Text.RegularExpressions.Regex.Match(query, name + "=(\\w+)").Groups[1].Value;
+        if (Enum.TryParse<SkiaCacheType>(Param("cache"), true, out var cache))
             _cache = cache;
         _content = CreateContent();
-        _ = query.Contains("bench=list") ? RunAsync() : ShowAsync();
+        _ = StartAsync(Param("bench"), Param("rows") == "uneven");
     }
 
-    private async Task ShowAsync()
+    private async Task StartAsync(string bench, bool uneven)
     {
-        while (_scroll.Superview is not DrawnView)
+        while (_menu.Superview is not DrawnView)
             await Task.Delay(50);
-        _list.ItemsSource = new ObservableCollection<WebItem>(WebItem.Generate(10000, 0));
+        var canvas = (DrawnView)_menu.Superview;
+        canvas.WillDraw += (_, _) => _frameStart = Stopwatch.GetTimestamp();
+        canvas.WasDrawn += (_, _) => FrameDrawn();
+
+        switch (bench)
+        {
+            case "view": Open(Mode.List, uneven, false); break;
+            case "list": Open(Mode.List, uneven, false); await ListProtocolAsync(_session); break;
+            case "loadmore": Open(Mode.LoadMore, uneven, false); await FeedProtocolAsync(_session); break;
+        }
     }
 
-    private SkiaControl CreateContent() => new SkiaScroll
+    // ---- screens ----------------------------------------------------------------------------------
+
+    private SkiaControl CreateContent() => new SkiaLayer
+    {
+        BackgroundColor = Theme.Page,
+        Children = new List<SkiaControl>
+        {
+            CreateMenu().Assign(out _menu),
+            new SkiaLayer { IsVisible = false }.Assign(out _benchHost),
+        }
+    }.OnKeyDown((me, key) =>
+    {
+        if (key == InputKey.Escape && _fromMenu && _benchHost.IsVisible)
+            Back();
+    });
+
+    /// <summary>The app bar of BenchFlutter: 56 points, the title at 16 points, or at 72 after a back arrow.</summary>
+    private SkiaControl AppBar(string title, bool back) => new SkiaLayout
     {
         HorizontalOptions = LayoutOptions.Fill,
-        VerticalOptions = LayoutOptions.Fill,
-        Content = new SkiaStack
+        HeightRequest = 56,
+        Children = new List<SkiaControl>
         {
-            Spacing = 0,
-            RecyclingTemplate = RecyclingTemplate.Enabled,
-            MeasureItemsStrategy = _uneven ? MeasuringStrategy.MeasureVisible : MeasuringStrategy.MeasureFirst,
-            ItemTemplate = new DataTemplate(() => new WebRow(_uneven, _cache)),
-        }
-        .WhenItemsSourceChangesApplied(me =>
-        {
-            _shownItems = me.ItemsSource;
-            // raised after the frame that shows the new items
-            if (_rowsShown != null && me.ItemsSource is ICollection<WebItem> { Count: > 0 })
-                _rowsShown.TrySetResult(Stopwatch.GetTimestamp());
-        })
-        .Assign(out _list)
-    }.Assign(out _scroll);
-
-    // ---- protocol -------------------------------------------------------------------------------------
-
-    static double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
-
-    private readonly List<double> _frameGaps = new();
-    private readonly List<double> _frameBusy = new();
-    private long _frameStart, _lastFrameEnd;
-    private bool _clockOn;
-    private TaskCompletionSource<long>? _rowsShown;
-
-    private async Task RunAsync()
-    {
-        while (_scroll.Superview is not DrawnView)
-            await Task.Delay(50);
-        var canvas = (DrawnView)_scroll.Superview;
-        canvas.WillDraw += (_, _) => _frameStart = Stopwatch.GetTimestamp();
-        canvas.WasDrawn += (_, _) =>
-        {
-            var now = Stopwatch.GetTimestamp();
-            if (_clockOn && _lastFrameEnd != 0)
+            new SkiaLabel(title)
             {
-                _frameGaps.Add(Ms(_lastFrameEnd, now));
-                _frameBusy.Add(Ms(_frameStart, now));
+                FontSize = 22, TextColor = Theme.OnSurface, Padding = new Thickness(16, 0), TranslationX = back ? 56 : 0,
+                VerticalTextAlignment = TextAlignment.Center, InputTransparent = true,
+            }.Fill(),
+            new SkiaSvg
+            {
+                SvgString = IconArrowBack, TintColor = Theme.OnSurface, WidthRequest = 24, HeightRequest = 24,
+                Margin = new Thickness(16, 0, 0, 0), VerticalOptions = LayoutOptions.Center, IsVisible = back,
             }
-            _lastFrameEnd = now;
-        };
-        await Task.Delay(1500);
-
-        Console.WriteLine($"WEBBENCH start rows={(_uneven ? "uneven" : "even")} cache={_cache}");
-        var loads = new List<double>();
-        for (var run = 0; run < 6; run++)
-        {
-            _list.ItemsSource = new ObservableCollection<WebItem>();
-            await Task.Delay(400);
-            var items = new ObservableCollection<WebItem>(WebItem.Generate(10000, run));
-            _rowsShown = new TaskCompletionSource<long>();
-            var t0 = Stopwatch.GetTimestamp();
-            _list.ItemsSource = items;
-            canvas.Update();
-            var shown = await _rowsShown.Task;
-            _rowsShown = null;
-            loads.Add(Ms(t0, shown));
-            Console.WriteLine(FormattableString.Invariant($"WEBBENCH rows run={run + 1} ms={loads[^1]:0.0}"));
-            await Task.Delay(800);
+            .WithAccessibilityButton("Back")
+            .OnHovered((me, on) => me.Opacity = on ? 0.75 : 1)
+            .OnTapped(me => Back()),
         }
-
-        await Task.Delay(1500);
-        WebRow.Placeholders = 0;
-        WebRow.Drawn = 0;
-        _frameGaps.Clear();
-        _frameBusy.Clear();
-        _lastFrameEnd = 0;
-        _clockOn = true;
-        var done = new TaskCompletionSource();
-        double last = 0;
-        var animator = new RangeAnimator(_scroll);
-        animator.Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; }, 0, 20000, 5000, Easing.Linear);
-        await Task.Delay(5200);
-        _clockOn = false;
-
-        var gaps = _frameGaps.OrderBy(g => g).ToList();
-        var busy = _frameBusy.OrderBy(g => g).ToList();
-        double At(List<double> s, double q) => s.Count == 0 ? 0 : s[Math.Min(s.Count - 1, (int)(q * s.Count))];
-        var median = At(gaps, 0.5);
-        var warm = loads.Skip(1).OrderBy(x => x).ToList();
-        Console.WriteLine(FormattableString.Invariant(
-            $"WEBBENCH result rows={(_uneven ? "uneven" : "even")} cache={_cache} coldLoad={loads[0]:0} warmLoadMedian={At(warm, 0.5):0} frames={gaps.Count} median={median:0.0} p95={At(gaps, 0.95):0.0} p99={At(gaps, 0.99):0.0} long={gaps.Count(g => g > median * 1.5)} busyP50={At(busy, 0.5):0.0} busyP99={At(busy, 0.99):0.0} blankRows={(WebRow.Drawn > 0 ? WebRow.Placeholders * 100.0 / WebRow.Drawn : 0):0.0}% managedMB={GC.GetTotalMemory(false) / 1048576.0:0}"));
-        Console.WriteLine("WEBBENCH done");
-    }
-}
-
-/// <summary>One person, seeded so every build sees the same data.</summary>
-public sealed class WebItem
-{
-    static readonly string[] First = { "James", "Olivia", "Ethan", "Emma", "Liam", "Ava", "Noah", "Sophia", "Mason", "Isabella", "Lucas", "Mia" };
-    static readonly string[] Last = { "Bennett", "Carter", "Mitchell", "Harrison", "Brooks", "Sullivan", "Parker", "Hayes", "Coleman", "Foster" };
-    static readonly string[] Depts = { "Engineering", "Engineering", "Sales", "Marketing", "Design", "Finance", "HR" };
-    static readonly string[][] Tags = { new[] { "senior", "backend" }, new[] { "remote", "fulltime" }, new[] { "junior", "frontend" }, new[] { "lead", "mobile" } };
-    static readonly string[] Bios =
-    {
-        "Ships features.",
-        "Owns the release pipeline and keeps the build green across every platform we support.",
-        "Leads the mobile guild. Mentors new hires, reviews most pull requests and writes the internal style guide for the apps.",
-        "Data person. Builds dashboards, cleans pipelines, answers the questions nobody else can, and still finds time to run the monthly knowledge-sharing session for the whole department.",
-        "Remote since 2019.",
-        "Designs the onboarding flow and tests every screen with real users before it ships.",
     };
-    static readonly string[] Avatars = { "#5E35B1", "#00897B", "#C2185B", "#1E88E5", "#F4511E", "#43A047", "#6D4C41", "#3949AB" };
 
-    public string Name = "", Initials = "", Email = "", Department = "", Tag1 = "", Tag2 = "", Score = "", Status = "", Bio = "";
-    public Color Avatar = Colors.Gray, ScoreColor = Colors.Gray, StatusColor = Colors.Gray;
-
-    public static IEnumerable<WebItem> Generate(int count, int run)
+    /// <summary>BenchFlutter's menu: intro line, then one filled card per check (avatar with icon, title, subtitle, chevron).</summary>
+    private SkiaLayout CreateMenu() => new SkiaStack
     {
-        var rng = new Random(42);
-        for (var i = 0; i < count; i++)
+        Spacing = 0,
+        VerticalOptions = LayoutOptions.Fill,
+        Children = new List<SkiaControl>
         {
-            var f = First[rng.Next(First.Length)]; var l = Last[rng.Next(Last.Length)];
-            var score = rng.Next(0, 101); var active = rng.NextDouble() > 0.22; var tags = Tags[rng.Next(Tags.Length)];
-            yield return new WebItem
+            AppBar("Benchmarks DrawnUI", false),
+            new SkiaStack
             {
-                Name = $"{f} {l}", Initials = $"{f[0]}{l[0]}", Email = $"{f}.{l}{i % 97}@acme.io".ToLowerInvariant(),
-                Department = Depts[rng.Next(Depts.Length)], Tag1 = tags[0], Tag2 = tags[1], Score = score.ToString(),
-                Status = active ? "Active" : "Inactive", Bio = Bios[(i + run) % Bios.Length],
-                Avatar = Color.Parse(Avatars[i % Avatars.Length]),
-                ScoreColor = Color.Parse(score >= 75 ? "#2E7D32" : score >= 40 ? "#EF6C00" : "#B3261E"),
-                StatusColor = Color.Parse(active ? "#2E7D32" : "#79747E"),
-            };
+                Spacing = 0, Padding = new Thickness(16),
+                Children = new List<SkiaControl>
+                {
+                    new SkiaLabel("10,000 rows, same data and look in DrawnUI and Flutter.")
+                    {
+                        FontSize = 14, TextColor = Colors.White, Opacity = 0.75, LineHeight = Theme.BodyMediumLine,
+                        CharacterSpacing = Theme.BodyMediumSpacing, Margin = new Thickness(0, 0, 0, 16),
+                    }.FillX(),
+                    new SkiaStack
+                    {
+                        Spacing = 10,
+                        AccessibilityRole = Aria.RoleList,
+                        Children = new List<SkiaControl>
+                        {
+                            MenuCard("Even rows", "Every row same height", IconViewAgenda, Mode.List, false),
+                            MenuCard("Uneven rows", "A bio of 1 to 4 lines", IconNotes, Mode.List, true),
+                            MenuCard("Load more", "Endless feed, 50-row pages", IconDynamicFeed, Mode.LoadMore, false),
+                            MenuCard("Load more, uneven", "Endless feed with bios", IconPlaylistAdd, Mode.LoadMore, true),
+                        }
+                    },
+                }
+            },
+        }
+    };
+
+    private SkiaControl MenuCard(string title, string subtitle, string icon, Mode mode, bool uneven) => new SkiaShape
+    {
+        CornerRadius = 12, BackgroundColor = Theme.Header, HeightRequest = 84, Padding = new Thickness(16, 0),
+        HorizontalOptions = LayoutOptions.Fill,
+        Children = new List<SkiaControl>
+        {
+            new SkiaLayer
+            {
+                VerticalOptions = LayoutOptions.Fill,
+                Children = new List<SkiaControl>
+                {
+                    new SkiaShape
+                    {
+                        Type = ShapeType.Circle, WidthRequest = 40, HeightRequest = 40, BackgroundColor = Theme.PrimaryContainer,
+                        VerticalOptions = LayoutOptions.Center,
+                        Children = new List<SkiaControl>
+                        {
+                            new SkiaSvg { SvgString = icon, TintColor = Theme.Primary, WidthRequest = 24, HeightRequest = 24 }.Center(),
+                        }
+                    },
+                    new SkiaStack
+                    {
+                        Spacing = 0, Margin = new Thickness(56, 0, 40, 0), VerticalOptions = LayoutOptions.Center,
+                        Children = new List<SkiaControl>
+                        {
+                            new SkiaLabel(title)
+                            {
+                                FontSize = 16, FontFamily = "RobotoMedium", TextColor = Theme.OnSurface, MaxLines = 1,
+                                LineHeight = Theme.BodyLargeLine, CharacterSpacing = Theme.BodyLargeSpacing,
+                            },
+                            new SkiaLabel(subtitle)
+                            {
+                                FontSize = 14, TextColor = Theme.OnSurfaceVariant, MaxLines = 1,
+                                LineHeight = Theme.BodyMediumLine, CharacterSpacing = Theme.BodyMediumSpacing,
+                            },
+                        }
+                    },
+                    new SkiaSvg
+                    {
+                        SvgString = IconChevronRight, TintColor = Theme.OnSurfaceVariant, WidthRequest = 24, HeightRequest = 24,
+                        HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center,
+                    },
+                }
+            },
         }
     }
-}
+    .WithAccessibilityButton(title)
+    .OnHovered((me, on) => me.BackgroundColor = on ? Theme.HeaderHover : Theme.Header)
+    .OnTapped(me => Open(mode, uneven, true));
 
-/// <summary>The rich row of the app, drawn: avatar, name, email, optional bio, tag pills, score pill, department, status.</summary>
-public sealed class WebRow : SkiaDynamicDrawnCell
-{
-    public static int Placeholders, Drawn;
-    static readonly Color Surface = Color.Parse("#36343B"), Text = Colors.White, Pill = Color.Parse("#4A4458"), OnPill = Color.Parse("#E8DEF8");
-
-    private SkiaShape _avatar = default!, _scorePill = default!, _dot = default!;
-    private SkiaLabel _initials = default!, _title = default!, _email = default!, _bio = default!, _tag1 = default!, _tag2 = default!, _score = default!, _dept = default!, _status = default!;
-
-    public WebRow(bool withBio, SkiaCacheType cache)
+    private SkiaControl CreateBench() => new SkiaGrid
     {
-        HorizontalOptions = LayoutOptions.Fill;
-        Padding = new Thickness(16, 4);
-        UseCache = cache;
+        RowSpacing = 0,
+        VerticalOptions = LayoutOptions.Fill,
+        Children = new List<SkiaControl>
+        {
+            AppBar(Title(), _fromMenu).WithRow(0),
+            StatsHeader().WithRow(1),
+            new SkiaScroll
+            {
+                VerticalOptions = LayoutOptions.Fill,
+                HorizontalOptions = LayoutOptions.Fill,
+                LoadMoreCommand = _mode == Mode.LoadMore ? new Command(() => _ = LoadPageAsync(_session)) : null,
+                LoadMoreOffset = 1600, // until rows are measured
+                Content = new SkiaStack
+                {
+                    Spacing = 0,
+                    RecyclingTemplate = RecyclingTemplate.Enabled,
+                    // even rows: every row has the height of the first one; uneven rows are measured as they come
+                    MeasureItemsStrategy = _uneven ? MeasuringStrategy.MeasureVisible : MeasuringStrategy.MeasureFirst,
+                    ItemTemplate = new DataTemplate(() => new BenchRow(_uneven, _cache)),
+                }
+                .WhenItemsSourceChangesApplied(RowsApplied)
+                .Assign(out _list),
+            }.Assign(out _scroll).WithRow(2),
+        }
+    }.WithRowDefinitions("Auto,Auto,*");
+
+    private string Title() => (_mode, _uneven) switch
+    {
+        (Mode.List, false) => "DrawnUI, even rows",
+        (Mode.List, true) => "DrawnUI, uneven rows",
+        (Mode.LoadMore, false) => "DrawnUI, load more",
+        _ => "DrawnUI, load more, uneven",
+    };
+
+    /// <summary>
+    /// Result of the last run and the run button, as the bench's StatsHeader (one fixed height: the list gets the same
+    /// room whatever the numbers say); the feed has a one-line status there instead.
+    /// </summary>
+    private SkiaControl StatsHeader() => new SkiaLayout
+    {
+        HorizontalOptions = LayoutOptions.Fill,
         Children = new List<SkiaControl>
         {
             new SkiaShape
             {
-                CornerRadius = 14, BackgroundColor = Surface, HorizontalOptions = LayoutOptions.Fill, Padding = new Thickness(12, 10),
+                CornerRadius = 16, BackgroundColor = Theme.Header, Margin = new Thickness(16, 8), Padding = new Thickness(16, 12),
+                HeightRequest = 166, HorizontalOptions = LayoutOptions.Fill, IsVisible = _mode == Mode.List,
                 Children = new List<SkiaControl>
                 {
-                    new SkiaGrid
+                    new SkiaStack
                     {
-                        ColumnSpacing = 12,
+                        Spacing = 4,
                         Children = new List<SkiaControl>
                         {
+                            new SkiaRow
+                            {
+                                Spacing = 8,
+                                Children = new List<SkiaControl>
+                                {
+                                    HeaderText("—", 28, "RobotoBold").Assign(out _total),
+                                    HeaderText("", 12).WithMargin(0, 0, 0, 3).EndY().Assign(out _runLabel),
+                                }
+                            },
+                            HeaderText("tap Run benchmark", 12).Assign(out _throughput),
+                            HeaderText("JSON — · LINQ — · Dates — · Bind —", 12, opacity: 0.8).Assign(out _phases),
+                            // BenchFlutter's FilledButton: a pill 40 points tall, grayed while a run is going
                             new SkiaShape
                             {
-                                Type = ShapeType.Circle, WidthRequest = 44, HeightRequest = 44, VerticalOptions = LayoutOptions.Center,
-                                Children = new List<SkiaControl> { new SkiaLabel { FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = Colors.White }.Center().Assign(out _initials) }
-                            }.Assign(out _avatar).SetGrid(0, 0),
-                            new SkiaStack
-                            {
-                                Spacing = 3, VerticalOptions = LayoutOptions.Center,
+                                CornerRadius = 20, HeightRequest = 40, BackgroundColor = Theme.Primary, HorizontalOptions = LayoutOptions.Fill,
+                                Margin = new Thickness(0, 12, 0, 0), // FilledButton's 48-point tap target around its 40-point pill
                                 Children = new List<SkiaControl>
                                 {
-                                    new SkiaLabel { FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = Text, MaxLines = 1 }.Assign(out _title),
-                                    new SkiaLabel { FontSize = 11, TextColor = Text, Opacity = 0.7, MaxLines = 1 }.Assign(out _email),
-                                    new SkiaLabel { FontSize = 12, TextColor = Text, Opacity = 0.85, IsVisible = withBio }.Assign(out _bio),
-                                    new SkiaRow { Spacing = 4, Children = new List<SkiaControl> { Tag(out _tag1), Tag(out _tag2) } },
-                                }
-                            }.SetGrid(1, 0),
-                            new SkiaStack
-                            {
-                                Spacing = 4, VerticalOptions = LayoutOptions.Center, HorizontalOptions = LayoutOptions.End,
-                                Children = new List<SkiaControl>
-                                {
-                                    new SkiaShape { CornerRadius = 10, Padding = new Thickness(9, 3), HorizontalOptions = LayoutOptions.End,
-                                        Children = new List<SkiaControl> { new SkiaLabel { FontSize = 12, FontAttributes = FontAttributes.Bold, TextColor = Colors.White }.Assign(out _score) } }.Assign(out _scorePill),
-                                    new SkiaLabel { FontSize = 10, TextColor = Text, Opacity = 0.75, HorizontalOptions = LayoutOptions.End }.Assign(out _dept),
-                                    new SkiaRow { Spacing = 5, HorizontalOptions = LayoutOptions.End, Children = new List<SkiaControl>
+                                    new SkiaLabel("Run benchmark")
                                     {
-                                        new SkiaShape { Type = ShapeType.Circle, WidthRequest = 8, HeightRequest = 8, VerticalOptions = LayoutOptions.Center }.Assign(out _dot),
-                                        new SkiaLabel { FontSize = 10, TextColor = Text, VerticalOptions = LayoutOptions.Center }.Assign(out _status),
-                                    } },
+                                        FontSize = 14, FontFamily = "RobotoMedium", CharacterSpacing = Theme.LabelLargeSpacing, TextColor = Theme.OnPrimary,
+                                    }.Center().Assign(out _runText),
                                 }
-                            }.SetGrid(2, 0),
+                            }
+                            .WithAccessibilityButton("Run benchmark")
+                            .OnHovered((me, on) => { if (Idle) me.BackgroundColor = on ? Theme.PrimaryHover : Theme.Primary; })
+                            .OnTapped(me => _ = RunAsync(_session))
+                            .Assign(out _runButton),
                         }
-                    }.WithColumnDefinitions("Auto,*,Auto").WithRowDefinitions("Auto"),
+                    },
                 }
             },
-        };
-    }
-
-    static SkiaShape Tag(out SkiaLabel label) => new SkiaShape
-    {
-        CornerRadius = 9, Padding = new Thickness(7, 2), BackgroundColor = Pill,
-        Children = new List<SkiaControl> { new SkiaLabel { FontSize = 10, TextColor = OnPill }.Assign(out label) }
+            // the feed's status line, as LoadMorePage.cs: 13 points, one line, 20 points tall
+            new SkiaLabel("loading data…")
+            {
+                FontSize = 13, TextColor = Colors.White, CharacterSpacing = Theme.BodyMediumSpacing, Margin = new Thickness(16, 8),
+                HeightRequest = 20, MaxLines = 1, VerticalTextAlignment = TextAlignment.Center, IsVisible = _mode == Mode.LoadMore,
+            }.Assign(out _status),
+        }
     };
 
-    public override void DrawPlaceholder(DrawingContext context) { Placeholders++; base.DrawPlaceholder(context); }
-
-    public override void Render(DrawingContext context) { Drawn++; base.Render(context); }
-
-    protected override void SetContent(object ctx)
+    private static SkiaLabel HeaderText(string text, double size, string font = null, double opacity = 1) => new(text)
     {
-        base.SetContent(ctx);
-        if (ctx is not WebItem item) return;
-        _avatar.BackgroundColor = item.Avatar; _initials.Text = item.Initials; _title.Text = item.Name; _email.Text = item.Email;
-        if (_bio.IsVisible) _bio.Text = item.Bio;
-        _tag1.Text = item.Tag1; _tag2.Text = item.Tag2; _scorePill.BackgroundColor = item.ScoreColor; _score.Text = item.Score;
-        _dept.Text = item.Department; _dot.BackgroundColor = item.StatusColor; _status.Text = item.Status;
+        FontSize = size, FontFamily = font ?? "Roboto", TextColor = Colors.White, Opacity = opacity, MaxLines = 1,
+        LineHeight = Theme.BodyMediumLine, CharacterSpacing = Theme.BodyMediumSpacing,
+    };
+
+    // ---- navigation --------------------------------------------------------------------------------
+
+    /// <summary>Opens a check as a fresh page (BenchFlutter pushes a new page) and starts its first, cold run.</summary>
+    private void Open(Mode mode, bool uneven, bool fromMenu)
+    {
+        _session++;
+        _mode = mode;
+        _uneven = uneven;
+        _fromMenu = fromMenu;
+        _loading = _revealing = _pageBusy = false;
+        _runs = _pages = 0;
+        _bindAt = 0;
+        _items = new();
+        _all = new();
+        _benchHost.ClearChildren();
+        _benchHost.AddSubView(CreateBench());
+        _menu.IsVisible = false;
+        _benchHost.IsVisible = true;
+        _ = RunAsync(_session);
     }
+
+    /// <summary>Back to the menu; a run still on its way is dropped.</summary>
+    private void Back()
+    {
+        _session++;
+        _clockOn = false;
+        _benchHost.IsVisible = false;
+        _benchHost.ClearChildren();
+        _menu.IsVisible = true;
+    }
+
+    // ---- one run ----------------------------------------------------------------------------------
+
+    /// <summary>One run of the benchmark: the list empties (it blinks, as in the bench), phases 1-3, then the bind.</summary>
+    private async Task RunAsync(int session)
+    {
+        if (!Idle)
+            return;
+        _loading = true;
+        if (_mode == Mode.List)
+        {
+            SetRunEnabled(false);
+            _phases.Text = "JSON … · LINQ … · Dates … · Bind …";
+            _total.Text = "…";
+            _throughput.Text = "running";
+            _list.ItemsSource = _items = new ObservableCollection<BenchmarkItem>();
+        }
+        await Task.Delay(1); // the page shows the empty list before the work holds the only thread
+        if (session != _session)
+            return;
+
+        var r = BenchData.Run();
+
+        // phase 4: bind
+        var sw = Stopwatch.StartNew();
+        if (_mode == Mode.List)
+        {
+            _items = new ObservableCollection<BenchmarkItem>(r.Items);
+            _bindAt = Stopwatch.GetTimestamp();
+            _list.ItemsSource = _items;
+        }
+        else
+        {
+            _all = r.Items;
+            _items = new ObservableCollection<BenchmarkItem>(_all.Take(PageSize));
+            _list.ItemsSource = _items;
+            _status.Text = $"{_items.Count} rows, first page";
+            _ = SetFeedDistanceAsync(session);
+        }
+        var bind = sw.ElapsedMilliseconds;
+        var total = r.Json + r.Linq + r.Dates + bind;
+        _runs++;
+        var label = _runs == 1 ? "to load data, cold" : $"to load data, warm #{_runs}";
+        Log($"result run={_runs} label={label.Replace(' ', '_')} total={total} json={r.Json} linq={r.Linq} dates={r.Dates} bind={bind}");
+        _loading = false;
+        if (_mode == Mode.LoadMore)
+            return;
+
+        _runLabel.Text = label;
+        _phases.Text = $"JSON {r.Json} ms · LINQ {r.Linq} ms · Dates {r.Dates} ms · Bind {bind} ms";
+        var perSecond = total > 0 ? BenchData.ItemCount * 1000 / total : 0;
+        _throughput.Text = string.Create(CultureInfo.InvariantCulture, $"{BenchData.ItemCount:N0} items · {perSecond:N0} items/s");
+
+        // the reveal: the total counts up in 420 ms, ease-out cubic; the button stays gray until it ends
+        _revealing = true;
+        var reveal = Stopwatch.StartNew();
+        double t;
+        while ((t = reveal.Elapsed.TotalMilliseconds / 420) < 1)
+        {
+            if (session != _session)
+                return;
+            _total.Text = $"{Math.Round(total * (1 - Math.Pow(1 - t, 3)))} ms";
+            await Task.Delay(16);
+        }
+        if (session != _session)
+            return;
+        _total.Text = $"{total} ms";
+        _revealing = false;
+        SetRunEnabled(true);
+    }
+
+    private void SetRunEnabled(bool on)
+    {
+        _runButton.BackgroundColor = on ? Theme.Primary : Theme.DisabledFill;
+        _runText.TextColor = on ? Theme.OnPrimary : Theme.DisabledText;
+    }
+
+    /// <summary>Rows on screen: raised after the frame that shows the new items.</summary>
+    private void RowsApplied(SkiaLayout me)
+    {
+        if (_bindAt == 0 || !ReferenceEquals(me.ItemsSource, _items) || _items.Count == 0)
+            return;
+        _lastRowsMs = Ms(_bindAt, Stopwatch.GetTimestamp());
+        _bindAt = 0;
+        Log(string.Create(CultureInfo.InvariantCulture, $"rows kind=blazor run={_runs} ms={_lastRowsMs:0.0}"));
+    }
+
+    // ---- the feed ---------------------------------------------------------------------------------
+
+    /// <summary>The scroll asks for the next page this many rows before the end, from the rows measured so far.</summary>
+    private async Task SetFeedDistanceAsync(int session)
+    {
+        while (_scroll.ContentSize.Units.Height <= 0)
+        {
+            await Task.Delay(50);
+            if (session != _session)
+                return;
+        }
+        _scroll.LoadMoreOffset = (float)(RowsAhead * _scroll.ContentSize.Units.Height / _items.Count);
+    }
+
+    /// <summary>The next page of the feed, after the simulated network wait.</summary>
+    private async Task LoadPageAsync(int session)
+    {
+        if (_pageBusy || _all.Count == 0 || _items.Count >= _all.Count)
+            return;
+        _pageBusy = true;
+        Log($"loadmore asked rows={_items.Count}");
+        await Task.Delay(NetworkWaitMs);
+        if (session != _session)
+            return;
+        foreach (var item in _all.Skip(_items.Count).Take(PageSize).ToList())
+            _items.Add(item);
+        _pages++;
+        _status.Text = $"{_items.Count} rows, {_pages} pages loaded";
+        _pageBusy = false;
+    }
+
+    private bool AtEnd() =>
+        _pageBusy && _scroll.ViewportOffsetY <= -Math.Max(0, _scroll.ContentSize.Units.Height - _scroll.Viewport.Units.Height) + 1;
+
+    // ---- hands-free protocol ----------------------------------------------------------------------
+
+    private async Task ListProtocolAsync(int session)
+    {
+        // as the bench: after each run a human pause, then the next one, 1 cold + 14 warm
+        while (true)
+        {
+            while (!Idle || _runs == 0)
+                await Task.Delay(50);
+            if (_runs > WarmRuns)
+                break;
+            await Task.Delay((int)HumanPauseMs);
+            if (session != _session)
+                return;
+            await RunAsync(session);
+        }
+
+        // 2 s, the "ready" line (the host may reset its frame stats there), 2 s, the scroll
+        await Task.Delay(2000);
+        Log("scroll ready kind=blazor");
+        await Task.Delay(2000);
+        if (session != _session)
+            return;
+        ClockStart();
+        double last = 0;
+        new RangeAnimator(_scroll).Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; }, 0, ScrollDistance, (uint)ScrollMs, Easing.Linear);
+        await Task.Delay((int)ScrollMs + 50);
+        _clockOn = false;
+        Log(string.Create(CultureInfo.InvariantCulture, $"scroll kind=blazor {ClockSummary(false)} reload={_lastRowsMs:0.0}"));
+        Log("autorun done");
+    }
+
+    private async Task FeedProtocolAsync(int session)
+    {
+        // one run builds the data, then 3 s before the host's flings
+        while (!Idle || _runs == 0)
+            await Task.Delay(50);
+        await Task.Delay(3000);
+        if (session != _session)
+            return;
+        Log("scroll ready kind=blazor");
+        ClockStart();
+        await Task.Delay((int)WatchMs);
+        _clockOn = false;
+        Log($"loadmore kind=blazor {ClockSummary(true)} rows={_items.Count} pages={_pages}");
+        Log("autorun done");
+    }
+
+    // ---- frame clock ------------------------------------------------------------------------------
+
+    private void ClockStart()
+    {
+        _gaps.Clear();
+        _busy.Clear();
+        _atEndMs = 0;
+        _lastFrameEnd = 0;
+        _binds0 = BenchRow.Binds;
+        _clockOn = true;
+    }
+
+    private void FrameDrawn()
+    {
+        var now = Stopwatch.GetTimestamp();
+        if (_clockOn && _lastFrameEnd != 0)
+        {
+            var gap = Ms(_lastFrameEnd, now);
+            _gaps.Add(gap);
+            _busy.Add(Ms(_frameStart, now));
+            if (AtEnd())
+                _atEndMs += gap;
+        }
+        _lastFrameEnd = now;
+    }
+
+    private string ClockSummary(bool feed)
+    {
+        var gaps = _gaps.OrderBy(g => g).ToList();
+        var busy = _busy.OrderBy(g => g).ToList();
+        static double At(List<double> s, double q) => s.Count == 0 ? 0 : s[Math.Min(s.Count - 1, (int)(q * s.Count))];
+        var median = At(gaps, 0.5);
+        var end = feed ? string.Create(CultureInfo.InvariantCulture, $" atEndMs={_atEndMs:0}") : "";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"frames={gaps.Count} median={median:0.0} p95={At(gaps, 0.95):0.0} p99={At(gaps, 0.99):0.0} max={(gaps.Count > 0 ? gaps[^1] : 0):0.0} long={gaps.Count(g => g > median * 1.5)}{end} cpuP50={At(busy, 0.5):0.0} cpuP99={At(busy, 0.99):0.0} managedMB={GC.GetTotalMemory(false) / 1048576.0:0} rowBinds={BenchRow.Binds - _binds0} cache={_cache}");
+    }
+
+    private static double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
+
+    private static void Log(string line) => Console.WriteLine("LISTBENCH " + line);
 }

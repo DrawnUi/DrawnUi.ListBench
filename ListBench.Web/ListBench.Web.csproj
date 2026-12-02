@@ -19,6 +19,11 @@
         <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="11.0.0" PrivateAssets="all" />
     </ItemGroup>
 
+  <!-- The app's data types, shared with the MAUI app: same seeded data, same JSON. -->
+  <ItemGroup>
+    <Compile Include="../ListBench/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet publish -p:DrawnUiSource=C:/path/to/DrawnUi -->
   <ItemGroup Condition="'$(DrawnUiSource)' == ''">
     <PackageReference Include="DrawnUi.Blazor.Wasm" Version="1.11.0.2" />

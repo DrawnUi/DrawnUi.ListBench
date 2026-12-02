@@ -55,7 +55,7 @@ Report the median of several runs, never a single frame.
 
 You need the .NET 11 SDK with the MAUI workload (`dotnet workload install maui`) and the Android SDK. DrawnUI comes from NuGet (`DrawnUi.Maui`, `DrawnUi.Blazor.Wasm` for the browser twin in `ListBench.Web`).
 
-The browser twin is live at [listbenchblazor.drawnui.net](https://listbenchblazor.drawnui.net) (Blazor WebAssembly, compiled ahead of time, rows cached on the GPU). It opens the 10,000-row list to scroll by hand; add `?rows=uneven` for rows of different heights or `?cache=Image` to compare. `?bench=list` runs the measurement instead (6 reloads, then a 5-second scroll) and writes the results to the browser console as `WEBBENCH` lines.
+The browser twin is live at [listbenchblazor.drawnui.net](https://listbenchblazor.drawnui.net) (Blazor WebAssembly, compiled ahead of time, rows cached on the GPU). Same app as the Rust and Flutter twins: same data, look, menu and Run benchmark header. Add `?bench=view&rows=uneven` to open a list directly, `?cache=Image` to compare row caches. `?bench=list|loadmore` runs a check hands-free (the list: 1 cold and 14 warm loads, then a 5-second scroll) and writes the results to the browser console as `LISTBENCH` lines.
 
 ```
 dotnet build ListBench/ListBench.csproj -f net11.0-android -c Release -t:Install

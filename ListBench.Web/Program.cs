@@ -7,21 +7,18 @@ builder.RootComponents.Add<App>("#app");
 await Super.UseDrawnUi(builder)
     .WithBaseUrl(builder.HostEnvironment.BaseAddress)
     .WithOptions(o => o.UseDesktopKeyboard = true)
-    // Same default as the DrawnUI Fiddle: labels without a FontFamily draw in FontText.
+    // Roboto, the faces Flutter draws with on Android, served with the page (a browser has no system fonts): the regular
+    // face is every label's default, labels name "RobotoMedium" or "RobotoBold", as the Rust twin.
     .ConfigureStyles(styles => styles.AddStyle(new Style
     {
         ApplyToDerivedTypes = true,
         TargetType = typeof(SkiaLabel),
-        Setters = { new Setter { Property = SkiaLabel.FontFamilyProperty, Value = "FontText" } },
+        Setters = { new Setter { Property = SkiaLabel.FontFamilyProperty, Value = "Roboto" } },
     }))
     .ConfigureFonts(fonts =>
     {
-        // Emoji and symbol subsets shipped with DrawnUI: a browser has no system fonts to fall back on.
-        fonts.AddEmojis();
-        fonts.AddSymbols();
-        // Same aliases the DrawnUI Fiddle registers, so exported snippets
-        // find the fonts they were written against.
-        fonts.AddFont("OpenSans-Regular.ttf", "FontText");
-        fonts.AddFont("OpenSans-Semibold.ttf", "FontTextTitle");
+        fonts.AddFont("roboto-regular.ttf", "Roboto");
+        fonts.AddFont("roboto-medium.ttf", "RobotoMedium");
+        fonts.AddFont("roboto-bold.ttf", "RobotoBold");
     })
     .BuildAndRunAsync();
