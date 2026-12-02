@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
     <PropertyGroup>
+    <!-- DrawnUI package version; -p:DrawnUiVersion=x picks another one -->
+    <DrawnUiVersion Condition="'$(DrawnUiVersion)' == ''">1.11.0.3</DrawnUiVersion>
         <TargetFramework>net11.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>disable</Nullable>
@@ -26,7 +28,7 @@
 
   <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet publish -p:DrawnUiSource=C:/path/to/DrawnUi -->
   <ItemGroup Condition="'$(DrawnUiSource)' == ''">
-    <PackageReference Include="DrawnUi.Blazor.Wasm" Version="1.11.0.2" />
+    <PackageReference Include="DrawnUi.Blazor.Wasm" Version="$(DrawnUiVersion)" />
   </ItemGroup>
   <ItemGroup Condition="'$(DrawnUiSource)' != ''">
     <ProjectReference Include="$(DrawnUiSource)/src/Blazor/DrawnUi.Wasm/DrawnUi.Blazor.Wasm.csproj" />

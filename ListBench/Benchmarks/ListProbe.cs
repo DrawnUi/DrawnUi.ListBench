@@ -16,6 +16,26 @@ public static class ListProbe
 
     public static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
 
+    /// <summary>
+    /// BENCH_DIAG=1: the in-app diagnostics (render clock, per-frame events, allocation sampling, row timing). Scored
+    /// runs leave them off: the host times them from outside (dev/measure.sh), from the frames the system presented.
+    /// </summary>
+    public static bool Diag => BenchAutoRun.Diag;
+
+    /// <summary>Rows drawn / placeholders counted: needed to find the first frame with rows after a reload.</summary>
+    public static volatile bool CountRows = true;
+
+    /// <summary>CLOCK_MONOTONIC in ns, the clock of SurfaceFlinger's present times (Stopwatch on Android).</summary>
+    public static long NowNs() => (long)(Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency));
+
+    public static long ToNs(long timestamp) => (long)(timestamp * (1e9 / Stopwatch.Frequency));
+
+    /// <summary>A moment the host lines up with the presented frames: "LISTBENCH mark name t=ns ...".</summary>
+    public static void Mark(string name, long ns, string extra = "") => Log($"mark {name} t={ns}{extra}");
+
+    /// <summary>Vsync time (ns) of the platform frame callback running now, and of the one before.</summary>
+    public static long VsyncNs, PreviousVsyncNs;
+
     /// <summary>Calls <paramref name="tick"/> on the UI thread at every screen refresh until it returns false.</summary>
     public static void EachFrame(Func<bool> tick)
     {
@@ -71,6 +91,7 @@ public static class ListProbe
             if (start == 0)
             {
                 start = last = now;
+                Mark("scroll-start", ToNs(now));
                 return true;
             }
             gaps.Add(Ms(last, now));
@@ -89,6 +110,7 @@ public static class ListProbe
             scrollTo?.Invoke(progress * ScrollDistance);
             if (progress < 1)
                 return true;
+            Mark("scroll-end", ToNs(now));
             var blankInfo = sample == null ? "" : FormattableString.Invariant($" blankFrames={framesWithBlank} allBlankFrames={framesAllBlank} blankRows={(shownRows > 0 ? blankRows * 100.0 / shownRows : 0):0.0}% allBlankAt={string.Join(",", allBlankAt)}");
             tcs.TrySetResult(Summary(gaps) + blankInfo);
             return false;
@@ -160,6 +182,7 @@ public static class ListProbe
 
     public static void RenderFrameStarted()
     {
+        if (!Diag) return;
         RenderThreadId = Environment.CurrentManagedThreadId;
         if (RenderClockOn) { _renderStart = Stopwatch.GetTimestamp(); _renderAllocStart = GC.GetAllocatedBytesForCurrentThread(); }
     }
@@ -169,7 +192,7 @@ public static class ListProbe
 
     public static void RenderFrameEnded()
     {
-        if (!RenderClockOn) return;
+        if (!Diag || !RenderClockOn) return;
         var now = Stopwatch.GetTimestamp();
         lock (_renderFrames)
         {
@@ -288,6 +311,7 @@ public static class ListProbe
 
         public void DoFrame(long frameTimeNanos)
         {
+            if (frameTimeNanos != VsyncNs) { PreviousVsyncNs = VsyncNs; VsyncNs = frameTimeNanos; }
             if (_tick())
                 global::Android.Views.Choreographer.Instance!.PostFrameCallback(this);
         }

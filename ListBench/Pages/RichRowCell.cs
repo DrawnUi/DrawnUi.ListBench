@@ -40,8 +40,11 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     public RichRowCell(RowPalette palette, bool withBio = false)
     {
-        lock (_all) _all.Add(new WeakReference<RichRowCell>(this));
-        if (ListProbe.RenderClockOn) Interlocked.Increment(ref CreatedInScroll);
+        if (ListProbe.Diag)
+        {
+            lock (_all) _all.Add(new WeakReference<RichRowCell>(this));
+            if (ListProbe.RenderClockOn) Interlocked.Increment(ref CreatedInScroll);
+        }
         HorizontalOptions = LayoutOptions.Fill;
         Padding = new Thickness(16, 4);
         UseCache = Enum.TryParse<SkiaCacheType>(BenchAutoRun.Cache, out var cache) ? cache : SkiaCacheType.ImageDoubleBuffered;
@@ -160,7 +163,7 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     public override void OnDisposing()
     {
-        if (ListProbe.RenderClockOn) Interlocked.Increment(ref DisposedInScroll);
+        if (ListProbe.Diag && ListProbe.RenderClockOn) Interlocked.Increment(ref DisposedInScroll);
         base.OnDisposing();
     }
 
@@ -180,6 +183,8 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     public override ScaledSize OnMeasuring(float widthConstraint, float heightConstraint, float scale)
     {
+        if (!ListProbe.Diag)
+            return base.OnMeasuring(widthConstraint, heightConstraint, scale);
         if (Environment.CurrentManagedThreadId == ListProbe.RenderThreadId) Interlocked.Increment(ref RtMeasures);
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         var a0 = GC.GetAllocatedBytesForCurrentThread();
@@ -191,8 +196,13 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     public override void Render(DrawingContext context)
     {
+        if (ListProbe.CountRows) Interlocked.Increment(ref Rendered);
+        if (!ListProbe.Diag)
+        {
+            base.Render(context);
+            return;
+        }
         if (Environment.CurrentManagedThreadId != ListProbe.RenderThreadId) Interlocked.Increment(ref Bakes);
-        Interlocked.Increment(ref Rendered);
         var t = System.Diagnostics.Stopwatch.GetTimestamp();
         var a1 = GC.GetAllocatedBytesForCurrentThread();
         base.Render(context);
@@ -202,8 +212,8 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     public override void DrawPlaceholder(DrawingContext context)
     {
-        Interlocked.Increment(ref Placeholders);
-        Interlocked.Increment(ref PlaceholdersInFrame);
+        if (ListProbe.CountRows) Interlocked.Increment(ref Placeholders);
+        if (ListProbe.Diag) Interlocked.Increment(ref PlaceholdersInFrame);
         base.DrawPlaceholder(context);
     }
 
@@ -220,6 +230,12 @@ public sealed class RichRowCell : SkiaDynamicDrawnCell
 
     protected override void SetContent(object ctx)
     {
+        if (!ListProbe.Diag)
+        {
+            base.SetContent(ctx);
+            SetRow(ctx);
+            return;
+        }
         if (Environment.CurrentManagedThreadId == ListProbe.RenderThreadId) Interlocked.Increment(ref RtBinds);
         var a2 = GC.GetAllocatedBytesForCurrentThread();
         base.SetContent(ctx);

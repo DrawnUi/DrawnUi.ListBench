@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+    <!-- DrawnUI package version; -p:DrawnUiVersion=x picks another one -->
+    <DrawnUiVersion Condition="'$(DrawnUiVersion)' == ''">1.11.0.3</DrawnUiVersion>
         <TargetFrameworks>net11.0-android;net11.0-ios;net11.0-maccatalyst</TargetFrameworks>
         <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net11.0-windows10.0.19041.0</TargetFrameworks>
 
@@ -37,9 +39,14 @@
         <PackageReference Include="Plugin.Maui.LightNavigation" Version="1.10.1.2" />
     </ItemGroup>
 
+    <!-- diagnostics: runtime environment variables for the Android app, dotnet build -p:BenchEnvFile=C:/path/env.txt -->
+    <ItemGroup Condition="'$(BenchEnvFile)' != ''">
+        <AndroidEnvironment Include="$(BenchEnvFile)" />
+    </ItemGroup>
+
     <!-- DrawnUI from NuGet, or from a local DrawnUi checkout: dotnet build -p:DrawnUiSource=C:/path/to/DrawnUi -->
     <ItemGroup Condition="'$(DrawnUiSource)' == ''">
-        <PackageReference Include="DrawnUi.Maui" Version="1.11.0.2" />
+        <PackageReference Include="DrawnUi.Maui" Version="$(DrawnUiVersion)" />
     </ItemGroup>
     <ItemGroup Condition="'$(DrawnUiSource)' != ''">
         <ProjectReference Include="$(DrawnUiSource)\src\Maui\DrawnUi\DrawnUi.Maui.csproj" />

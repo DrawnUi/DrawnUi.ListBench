@@ -152,8 +152,12 @@ public class LoadMorePage : BenchPage
         await Task.Delay(TimeSpan.FromSeconds(3));
         var kind = _drawn ? "drawnui" : "native";
         var atEnd = _drawn ? (Func<bool>)DrawnAtEnd : NativeAtEnd();
-        ListProbe.RenderClockReset();
-        ListProbe.RenderClockOn = true;
+        var moving = _drawn ? (Func<bool>)(() => _scroll.IsScrolling || _scroll.IsUserPanning) : NativeMoving();
+        if (ListProbe.Diag)
+        {
+            ListProbe.RenderClockReset();
+            ListProbe.RenderClockOn = true;
+        }
         // the host starts its flings on this line
         ListProbe.Log($"scroll ready kind={kind}");
         // Android: real flings, from the host (dev/run-all.sh) or from the in-app runner. iOS lets no app send itself
@@ -168,16 +172,29 @@ public class LoadMorePage : BenchPage
         long start = Stopwatch.GetTimestamp(), last = start;
         _watchStart = start;
         var done = new TaskCompletionSource();
+        bool wasMoving = false, wasAtEnd = false;
+        ListProbe.Mark("watch-start", ListProbe.ToNs(start));
         ListProbe.EachFrame(() =>
         {
             var now = Stopwatch.GetTimestamp();
             var dt = ListProbe.Ms(last, now);
             last = now;
             gaps.Add(dt);
-            if (atEnd())
+            // at its end (scrolled as far as it goes) while the next page is on its way, as in every twin app
+            var end = _loading && atEnd();
+            if (end)
                 endMs += dt;
+            // the host scores frame gaps only while the list moves, and adds up the time it sits at its end
+            var move = moving();
+            if (move != wasMoving)
+                ListProbe.Mark(move ? "move-on" : "move-off", ListProbe.VsyncNs);
+            if (end != wasAtEnd)
+                ListProbe.Mark(end ? "end-on" : "end-off", ListProbe.VsyncNs);
+            wasMoving = move;
+            wasAtEnd = end;
             if (ListProbe.Ms(start, now) < WatchSeconds * 1000)
                 return true;
+            ListProbe.Mark("watch-end", ListProbe.ToNs(now));
             done.TrySetResult();
             return false;
         });
@@ -214,8 +231,7 @@ public class LoadMorePage : BenchPage
     /// <summary>Moves the DrawnUI list down by up to <c>points</c>, stopping at its end.</summary>
     private bool DrawnStep(double points)
     {
-        var limit = -Math.Max(0, _scroll.ContentSize.Units.Height - _scroll.Viewport.Units.Height);
-        _scroll.ViewportOffsetY = (float)Math.Max(limit, _scroll.ViewportOffsetY - points);
+        _scroll.ScrollBy(0, (float)points); // kept inside the content
         return true;
     }
 
@@ -244,6 +260,20 @@ public class LoadMorePage : BenchPage
 #elif IOS || MACCATALYST
         var list = ListProbe.FindCollectionView(_native)!;
         return () => list.ContentOffset.Y >= list.ContentSize.Height - list.Bounds.Height + list.AdjustedContentInset.Bottom - 1;
+#else
+        return () => false;
+#endif
+    }
+
+    /// <summary>The native list is dragged or settling (RecyclerView scroll state), not at rest.</summary>
+    private Func<bool> NativeMoving()
+    {
+#if ANDROID
+        var list = (AndroidX.RecyclerView.Widget.RecyclerView)_native.Handler!.PlatformView!;
+        return () => list.ScrollState != AndroidX.RecyclerView.Widget.RecyclerView.ScrollStateIdle;
+#elif IOS || MACCATALYST
+        var list = ListProbe.FindCollectionView(_native)!;
+        return () => list.Dragging || list.Decelerating;
 #else
         return () => false;
 #endif

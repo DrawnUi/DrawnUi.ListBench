@@ -14,25 +14,33 @@ All three use same data, same row design and size, same header, and same measure
 
 ## Results: four lists on one phone
 
-Blackview BV8800 (90 Hz screen), Android, Release builds, 3 or more runs each, DrawnUI for .NET from NuGet 1.11.0.2. Lower is better, except frames drawn.
+Blackview BV8800 (90 Hz screen), Android, Release builds, DrawnUI rows cached as `Image`. Median of 5 runs (range in brackets), lower is better except frames drawn.
 
 | | Flutter | DrawnUI for Rust | DrawnUI for .NET MAUI | MAUI CollectionView |
 |---|---|---|---|---|
-| **Rows of same height** | | | | |
-| Frames drawn (450 = every frame)<br><sub>smoothness: 450 means a new picture on every screen refresh</sub> | all | all | 437–447 | 407–425 |
-| Late frames<br><sub>stutters: moments the picture froze for at least one refresh</sub> | 5–6 | 0 | 5–7 | 10–16 |
-| Slowest 1% of frames<br><sub>worst hitches: 11 ms looks smooth, 100 ms is a freeze you see</sub> | 17–21 ms | 12 ms | 18–27 ms | 36–57 ms |
-| Rows on screen after reload<br><sub>from new data to rows on screen</sub> | 22–24 ms | 11 ms | 66–81 ms | 102–119 ms |
-| Memory | 226 MB | 224 MB | 623–650 MB | 313–319 MB |
-| **Rows of different heights** | | | | |
-| Frames drawn (450 = every frame) | all | all | 434–453 | 422–441 |
-| Late frames | 2–5 | 1 | 5–9 | 9–12 |
-| Slowest 1% of frames | 14–17 ms | 12 ms | 17–28 ms | 21–61 ms |
-| Rows on screen after reload | 16–19 ms | 10–11 ms | 97–129 ms | 105–120 ms |
-| Memory | 225 MB | 290 MB | 651–695 MB | 317–335 MB |
-| **Endless feed, 50-row pages, 12 s of flings** | | | | |
-| Late frames | 0–2 | 0 | 9–15 | 16–20 |
-| Waiting at list end<br><sub>time at the end of the feed before the next page shows</sub> | 0–0.4 s | 0–0.2 s | 0–0.3 s | 1.7–3.1 s |
+| **Endless feed, 50-row pages, 16 flings** | | | | |
+| Rows of same height: frames drawn while moving | 773 | 929 | 749 | 492 |
+| Rows of same height: late frames<br><sub>stutters: moments the picture froze for at least one refresh</sub> | 4 (2–6) | 0 (0–0) | 18 (14–20) | 11 (9–15) |
+| Rows of same height: longest freeze | 22 ms | 11 ms | 76 ms | 120 ms |
+| Rows of same height: waiting at list end<br><sub>time at the end of the feed before the next page shows</sub> | 2.06 s | 0.33 s | 0.44 s | 4.0 s |
+| Rows of different heights: frames drawn while moving | 887 | 1036 | 958 | 622 |
+| Rows of different heights: late frames | 6 (4–7) | 0 (0–0) | 21.5 (19–24) | 9 (8–16) |
+| Rows of different heights: longest freeze | 22 ms | 11 ms | 93 ms | 120 ms |
+| Rows of different heights: waiting at list end | 0.18 s | 0 s | 0 s | 2.98 s |
+| **Rows of same height, scroll at constant speed** | | | | |
+| Frames drawn (450 = every refresh)<br><sub>smoothness: 450 means a new picture on every screen refresh</sub> | all | all | 424 (415–434) | 389 (372–403) |
+| Late frames | 5 (2–5) | 2 (1–3) | 8 (7–10) | 12 (9–14) |
+| Slowest 1% of frames<br><sub>worst hitches: 11 ms looks smooth, 100 ms is a freeze you see</sub> | 22 ms | 11 ms | 22 ms | 98 ms |
+| Longest freeze | 22 ms | 22 ms | 120 ms | 147 ms |
+| Rows on screen after reload<br><sub>from new data to the first frame the display shows with rows</sub> | 50 ms | 37 ms | 45 ms | 34 ms |
+| Memory (PSS) | 104 MB | 101 MB | 462 MB | 191 MB |
+| **Rows of different heights, scroll at constant speed** | | | | |
+| Frames drawn (450 = every refresh) | all | all | 437 (428–444) | 422 (418–431) |
+| Late frames | 4 (1–5) | 1 (1–2) | 10 (6–11) | 8.5 (7–10) |
+| Slowest 1% of frames | 11 ms | 11 ms | 22 ms | 49 ms |
+| Longest freeze | 22 ms | 33 ms | 44 ms | 104 ms |
+| Rows on screen after reload | 49 ms | 39 ms | 48 ms | 30 ms |
+| Memory (PSS) | 104 MB | 167 MB | 471 MB | 207 MB |
 
 DrawnUI for Rust against Flutter in more detail, app start included: [DrawnUi.ListBench.Rust](https://github.com/DrawnUi/DrawnUi.ListBench.Rust).
 
@@ -47,7 +55,20 @@ Each run of a page:
 - the four phases of the original benchmark, logged as `LISTBENCH result`;
 - `LISTBENCH rows`: from the bind of the new items to the first frame that shows rows, on the platform's frame clock (CADisplayLink on iOS, Choreographer on Android).
 
-After 1 cold run and 14 warm runs, one scroll of 20,000 points at constant speed over 5 seconds, driven from code once per frame (`LISTBENCH scroll`): frame gaps (median, 95th and 99th percentile, worst) and `long` = frames that took more than 1.5x the median frame. Memory: `dumpsys meminfo` PSS on Android.
+After 1 cold run and 14 warm runs, one scroll of 20,000 points at constant speed over 5 seconds, driven from code once per frame through each list's own scroll call (`ScrollBy` on both: RecyclerView for CollectionView, `SkiaScroll` for DrawnUI). The app's own `LISTBENCH scroll` line adds its frame gaps on the app clock.
+
+The results above are taken from outside the apps, the same way for all four lists and the twins: `dev/measure.sh` runs every check and reads the frames the phone actually showed from Android's compositor (`dumpsys SurfaceFlinger --latency`), and Chrome's own frame trace for web pages (`dev/measure/chrome.mjs`); `dev/measure/analyze.py` scores them.
+
+- A late frame is a gap of more than 1.5 refreshes (16.7 ms at 90 Hz) between two frames on screen.
+- Rows on screen after reload: from binding the new items to the first frame the display showed with rows (median of the 14 warm reloads).
+- Endless feed: scored only while the list moves; every app gets the same 16 flings through Android's input system (`dev/fling`, one process for all flings of a run).
+- 5 rounds, the apps in a different order each round, Do Not Disturb on, Chrome brought to the front before each page; battery, temperature and CPU limit are read before every run, and runs where the phone had capped its CPU, was hot or low on battery are left out.
+- Memory: `dumpsys meminfo` PSS after the run.
+
+```
+dev/measure.sh 5 list-even,list-uneven,feed-even,feed-uneven maui-drawn,maui-native,rust,flutter
+python dev/measure/analyze.py summary measure-out/results.jsonl
+```
 
 Report the median of several runs, never a single frame.
 

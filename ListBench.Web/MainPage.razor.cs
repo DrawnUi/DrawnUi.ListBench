@@ -13,8 +13,9 @@ namespace ListBench.Web;
 /// app bar, the result of the last run with the Run benchmark button (or the feed's status line) and the 10k list.
 /// Page address: ?bench=view|list|loadmore&amp;rows=even|uneven opens a check at launch (view: one cold run; list: the
 /// hands-free protocol, 1 cold + 14 warm runs then one scroll; loadmore: the feed, watching 12 s of flings the host
-/// sends), logged as "LISTBENCH" console lines. ?cache=Image|Operations|GPU picks the row cache (GPU by default: the
-/// browser has no background thread to draw Image rows ahead).
+/// sends), logged as "LISTBENCH" console lines: moments ("mark") the host lines up with the frames the phone presented
+/// (dev/measure.sh). ?diag=1 adds the in-app frame clock. ?cache=Image|Operations|GPU picks the row cache (GPU by
+/// default: the browser has no background thread to draw Image rows ahead).
 /// </summary>
 public partial class MainPage
 {
@@ -58,13 +59,13 @@ public partial class MainPage
     private List<BenchmarkItem> _all = new();
     private bool _loading, _revealing, _pageBusy;
     private int _runs, _pages;
-    private long _bindAt;
+    private long _bindAt, _bindNs, _frameStartNs;
     private double _lastRowsMs;
 
     // frame clock: gap between drawn frames and the time each frame took, while on
     private readonly List<double> _gaps = new(2048), _busy = new(2048);
     private long _frameStart, _lastFrameEnd;
-    private bool _clockOn;
+    private bool _clockOn, _diag;
     private double _atEndMs;
     private int _binds0;
 
@@ -76,6 +77,7 @@ public partial class MainPage
         string Param(string name) => System.Text.RegularExpressions.Regex.Match(query, name + "=(\\w+)").Groups[1].Value;
         if (Enum.TryParse<SkiaCacheType>(Param("cache"), true, out var cache))
             _cache = cache;
+        _diag = Param("diag") != "";
         _content = CreateContent();
         _ = StartAsync(Param("bench"), Param("rows") == "uneven");
     }
@@ -85,8 +87,13 @@ public partial class MainPage
         while (_menu.Superview is not DrawnView)
             await Task.Delay(50);
         var canvas = (DrawnView)_menu.Superview;
-        canvas.WillDraw += (_, _) => _frameStart = Stopwatch.GetTimestamp();
-        canvas.WasDrawn += (_, _) => FrameDrawn();
+        // the start of each frame, for the "rows" mark: the frame that shows the new rows
+        canvas.WillDraw += (_, _) => _frameStartNs = NowNs();
+        if (_diag)
+        {
+            canvas.WillDraw += (_, _) => _frameStart = Stopwatch.GetTimestamp();
+            canvas.WasDrawn += (_, _) => FrameDrawn();
+        }
 
         switch (bench)
         {
@@ -382,6 +389,7 @@ public partial class MainPage
         {
             _items = new ObservableCollection<BenchmarkItem>(r.Items);
             _bindAt = Stopwatch.GetTimestamp();
+            _bindNs = NowNs();
             _list.ItemsSource = _items;
         }
         else
@@ -437,6 +445,9 @@ public partial class MainPage
             return;
         _lastRowsMs = Ms(_bindAt, Stopwatch.GetTimestamp());
         _bindAt = 0;
+        // the host takes the first frame presented from the one that showed the rows on
+        Mark("bind", _bindNs, $" run={_runs}");
+        Mark("rows", _frameStartNs, $" run={_runs}");
         Log(string.Create(CultureInfo.InvariantCulture, $"rows kind=blazor run={_runs} ms={_lastRowsMs:0.0}"));
     }
 
@@ -499,10 +510,14 @@ public partial class MainPage
             return;
         ClockStart();
         double last = 0;
-        new RangeAnimator(_scroll).Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; }, 0, ScrollDistance, (uint)ScrollMs, Easing.Linear);
-        await Task.Delay((int)ScrollMs + 50);
+        Mark("scroll-start");
+        var animator = new RangeAnimator(_scroll);
+        animator.Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; }, 0, ScrollDistance, (uint)ScrollMs, Easing.Linear);
+        await Task.Delay((int)ScrollMs);
+        Mark("scroll-end");
+        await Task.Delay(50);
         _clockOn = false;
-        Log(string.Create(CultureInfo.InvariantCulture, $"scroll kind=blazor {ClockSummary(false)} reload={_lastRowsMs:0.0}"));
+        Log(string.Create(CultureInfo.InvariantCulture, $"scroll kind=blazor {(_diag ? ClockSummary(false) : "")} reload={_lastRowsMs:0.0}"));
         Log("autorun done");
     }
 
@@ -516,9 +531,25 @@ public partial class MainPage
             return;
         Log("scroll ready kind=blazor");
         ClockStart();
-        await Task.Delay((int)WatchMs);
+        // the host scores frame gaps only while the list moves, and adds up the time it sits at its end
+        Mark("watch-start");
+        var watch = Stopwatch.StartNew();
+        bool wasMoving = false, wasAtEnd = false;
+        while (watch.Elapsed.TotalMilliseconds < WatchMs)
+        {
+            var moving = _scroll.IsScrolling || _scroll.IsUserPanning;
+            var atEnd = AtEnd();
+            if (moving != wasMoving)
+                Mark(moving ? "move-on" : "move-off");
+            if (atEnd != wasAtEnd)
+                Mark(atEnd ? "end-on" : "end-off");
+            wasMoving = moving;
+            wasAtEnd = atEnd;
+            await Task.Delay(16);
+        }
+        Mark("watch-end");
         _clockOn = false;
-        Log($"loadmore kind=blazor {ClockSummary(true)} rows={_items.Count} pages={_pages}");
+        Log($"loadmore kind=blazor {(_diag ? ClockSummary(true) : "")} rows={_items.Count} pages={_pages}");
         Log("autorun done");
     }
 
@@ -526,6 +557,8 @@ public partial class MainPage
 
     private void ClockStart()
     {
+        if (!_diag)
+            return;
         _gaps.Clear();
         _busy.Clear();
         _atEndMs = 0;
@@ -562,4 +595,9 @@ public partial class MainPage
     private static double Ms(long a, long b) => (b - a) * 1000.0 / Stopwatch.Frequency;
 
     private static void Log(string line) => Console.WriteLine("LISTBENCH " + line);
+
+    /// <summary>A moment the host lines up with the presented frames: wall clock in ns (the phone's offset maps it).</summary>
+    private static void Mark(string name, long ns = 0, string extra = "") => Log($"mark {name} t={(ns == 0 ? NowNs() : ns)}{extra}");
+
+    private static long NowNs() => (DateTime.UtcNow - DateTime.UnixEpoch).Ticks * 100;
 }

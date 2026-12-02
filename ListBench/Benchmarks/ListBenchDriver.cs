@@ -12,7 +12,8 @@ public static class ListBenchDriver
     /// <summary>Bind to the first frame with rows, of the last run.</summary>
     public static double LastRowsMs;
 
-    public static void TrackRows(BenchmarkListViewModel vm, string kind, Func<bool> rowsShown)
+    /// <param name="rowsFrameNs">Start (ns) of the first frame whose content shows rows, read once <paramref name="rowsShown"/> is true.</param>
+    public static void TrackRows(BenchmarkListViewModel vm, string kind, Func<bool> rowsShown, Func<long> rowsFrameNs)
     {
         var run = 0;
         vm.PropertyChanged += async (_, e) =>
@@ -20,8 +21,20 @@ public static class ListBenchDriver
             if (e.PropertyName != nameof(BenchmarkListViewModel.Items) || vm.Items.Count == 0)
                 return;
             var n = ++run;
-            var ms = await ListProbe.MsUntilAsync(vm.BindStartTimestamp, rowsShown);
-            ListProbe.Log(FormattableString.Invariant($"rows kind={kind} run={n} ms={ms:0.0} {ListProbe.Memory()}"));
+            var bind = vm.BindStartTimestamp;
+            long frameNs = 0;
+            var ms = await ListProbe.MsUntilAsync(bind, () =>
+            {
+                if (!rowsShown())
+                    return false;
+                frameNs = rowsFrameNs(); // read inside the frame callback that saw the rows
+                return true;
+            });
+            // the host takes the first frame presented from this one on: bind to rows on screen
+            ListProbe.Mark("bind", ListProbe.ToNs(bind), $" run={n}");
+            ListProbe.Mark("rows", frameNs, $" run={n}");
+            if (ListProbe.Diag)
+                ListProbe.Log(FormattableString.Invariant($"rows kind={kind} run={n} ms={ms:0.0} {ListProbe.Memory()}"));
             LastRowsMs = ms;
         };
     }
@@ -46,26 +59,42 @@ public static class ListBenchDriver
 
         await WhenCanRunAsync(vm);
         await Task.Delay(TimeSpan.FromSeconds(2));
-        // the host resets the platform frame statistics on this line (adb shell dumpsys gfxinfo <app> reset)
         ListProbe.Log($"scroll ready kind={kind}");
+        JitListener.Start();
         await Task.Delay(TimeSpan.FromSeconds(2));
-        _ = AllocSampler.Instance;
-        AllocSampler.Reset();
-        AllocSampler.On = true;
-        ListProbe.RenderClockReset();
-        ListProbe.RenderClockOn = true;
+        ListProbe.CountRows = ListProbe.Diag;
+        if (ListProbe.Diag)
+        {
+            _ = AllocSampler.Instance;
+            AllocSampler.Reset();
+            AllocSampler.On = true;
+            ListProbe.RenderClockReset();
+            ListProbe.RenderClockOn = true;
+        }
         // a list that scrolls itself (DrawnUI: its own animator, inside its frames) only gets watched;
         // the native list is moved from the platform frame callback, where it moves itself too
-        ownScroll?.Invoke();
-        var frames = await ListProbe.ScrollAsync(ownScroll != null ? null : scroller(), sample);
+        string frames = "";
+        for (var scroll = 0; scroll < BenchAutoRun.Scrolls; scroll++)
+        {
+            if (scroll > 0)
+                await Task.Delay(TimeSpan.FromSeconds(5));
+            using var hitch = BenchAutoRun.Hitch ? new HitchProbe(scroll) : null;
+            ownScroll?.Invoke();
+            var result = await ListProbe.ScrollAsync(ownScroll != null ? null : scroller(), ListProbe.Diag ? sample : null);
+            if (scroll == 0)
+                frames = result;
+        }
         ListProbe.RenderClockOn = false;
         AllocSampler.On = false;
-        var line = $"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {describe?.Invoke()}";
+        var line = $"scroll kind={kind} {frames}{ListProbe.RenderClockSummary()} {ListProbe.Memory()} {(ListProbe.Diag ? describe?.Invoke() : null)}";
         ListProbe.Log(line);
         SaveResult("scroll", kind == "drawnui", line);
-        ListProbe.Log("longframes " + ListProbe.LongFrameReport());
-        ListProbe.Log("alloctypes " + AllocSampler.Top(14));
-        ListProbe.Log("alloc " + ListProbe.AllocationSummary() + " " + describe?.Invoke());
+        if (ListProbe.Diag)
+        {
+            ListProbe.Log("longframes " + ListProbe.LongFrameReport());
+            ListProbe.Log("alloctypes " + AllocSampler.Top(14));
+            ListProbe.Log("alloc " + ListProbe.AllocationSummary() + " " + describe?.Invoke());
+        }
         Console.WriteLine("LISTBENCH autorun done");
         BenchRunner.CheckDone();
     }

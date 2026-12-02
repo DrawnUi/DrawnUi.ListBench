@@ -7,6 +7,7 @@ namespace ListBench.Benchmarks;
 ///                   loadmore-native | loadmore-drawn   opens the endless feed, watches 12 s of flings the host sends (adb input swipe)
 ///   BENCH_ROWS    = even (default) | uneven rows with a bio of 1 to 4 lines
 ///   BENCH_CACHE   = DrawnUI row cache (default ImageDoubleBuffered)
+///   BENCH_DIAG    = 1: in-app diagnostics (off in scored runs)
 /// </summary>
 public static class BenchAutoRun
 {
@@ -18,6 +19,17 @@ public static class BenchAutoRun
     /// <summary>BENCH_DRIVE=code: the load more checks scroll from code at one speed (what iOS always does), also on Android.</summary>
     public static readonly bool DriveFromCode = Read("BENCH_DRIVE") == "code";
     public static readonly string? Reserve = Read("BENCH_RESERVE"); // TEMP
+
+    /// <summary>BENCH_DIAG=1: in-app diagnostics on (render clock, frame events, allocations); off in scored runs.</summary>
+    public static readonly bool Diag = Read("BENCH_DIAG") == "1";
+
+    /// <summary>BENCH_HITCH=1 (diagnostic, not scored): 3 scrolls in one process, 5 s apart, with HitchProbe lines.</summary>
+    public static readonly bool Hitch = Read("BENCH_HITCH") == "1";
+
+    public static int Scrolls => Hitch ? 3 : 1;
+
+    /// <summary>BENCH_JITLIST=1 (diagnostic, with BENCH_HITCH): every method the JIT compiles during the first scroll.</summary>
+    public static readonly bool JitList = Read("BENCH_JITLIST") == "1";
 
 
     /// <summary>Warm runs after the cold one, the protocol of the original benchmark (15 total).</summary>

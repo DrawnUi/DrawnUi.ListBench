@@ -21,6 +21,7 @@ public partial class ListPage : BenchPage
     // the items of the first canvas frame that drew rows, none of them a placeholder, after ItemsSource was applied
     private volatile object _drawnItems;
     private int _renderedAtFrameStart, _placeholdersAtFrameStart;
+    private long _frameStartNs, _drawnFrameNs;
     private bool _started;
 
     public ListPage(bool drawn, bool uneven)
@@ -50,7 +51,8 @@ public partial class ListPage : BenchPage
             ItemTemplate = (DataTemplate)templates[_uneven ? "UnevenRowTemplate" : "RichRowTemplate"],
         };
         _native.SetBinding(ItemsView.ItemsSourceProperty, nameof(BenchmarkListViewModel.Items));
-        ListBenchDriver.TrackRows(_vm, "native", () => ListProbe.NativeRowsShown(_native));
+        // rows are laid out in the traversal of the frame before the first callback that sees them
+        ListBenchDriver.TrackRows(_vm, "native", () => ListProbe.NativeRowsShown(_native), () => ListProbe.PreviousVsyncNs);
         return _native;
     }
 
@@ -84,9 +86,13 @@ public partial class ListPage : BenchPage
         canvas.WillDraw += (_, _) =>
         {
             ListProbe.RenderFrameStarted();
+            if (!ListProbe.CountRows)
+                return;
+            _frameStartNs = ListProbe.NowNs();
             _renderedAtFrameStart = RichRowCell.Rendered;
             _placeholdersAtFrameStart = RichRowCell.Placeholders;
         };
+        if (ListProbe.Diag)
         ListProbe.FrameEvents = () =>
         {
             var start = _list.ItemsWindow?.WindowStart ?? 0;
@@ -97,13 +103,18 @@ public partial class ListPage : BenchPage
         canvas.WasDrawn += (_, _) =>
         {
             ListProbe.RenderFrameEnded();
+            if (!ListProbe.CountRows)
+                return;
             var shown = _shownItems;
             if (shown != null && !ReferenceEquals(_drawnItems, shown)
                 && RichRowCell.Rendered > _renderedAtFrameStart && RichRowCell.Placeholders == _placeholdersAtFrameStart)
+            {
+                _drawnFrameNs = _frameStartNs;
                 _drawnItems = shown;
+            }
         };
         // stops on the frame after the one that drew the new rows, as the CollectionView, Rust and Flutter checks do
-        ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_drawnItems, _vm.Items));
+        ListBenchDriver.TrackRows(_vm, "drawnui", () => _vm.Items.Count > 0 && ReferenceEquals(_drawnItems, _vm.Items), () => _drawnFrameNs);
         return canvas;
     }
 
@@ -113,6 +124,7 @@ public partial class ListPage : BenchPage
         if (_started)
             return;
         _started = true;
+        ListProbe.CountRows = true;
 
         // arrive with data: the first (cold) run starts with the page
         _vm.LoadItemsCommand.Execute(null);
@@ -127,9 +139,20 @@ public partial class ListPage : BenchPage
                 _drawn ? () => (Interlocked.Exchange(ref RichRowCell.Placeholders, 0), Interlocked.Exchange(ref RichRowCell.Rendered, 0)) : null,
                 _drawn ? () =>
                 {
-                    // by steps, as a fling moves: the built-in window shifts the offset when it slides
+                    // by steps, as RecyclerView.ScrollBy for CollectionView: ScrollBy counts as scrolling, as a
+                    // finger does, and moves from where the content is (the built-in window shifts the offset)
                     double last = 0;
-                    new RangeAnimator(_scroll).Start(y => { _scroll.ViewportOffsetY -= (float)(y - last); last = y; },
+                    var logged = false;
+                    new RangeAnimator(_scroll).Start(y =>
+                        {
+                            _scroll.ScrollBy(0, (float)(y - last));
+                            last = y;
+                            if (!logged && y > ListProbe.ScrollDistance / 2)
+                            {
+                                logged = true;
+                                ListProbe.Log($"scroll mid isScrolling={_scroll.IsScrolling}");
+                            }
+                        },
                         0, ListProbe.ScrollDistance, (uint)(ListProbe.ScrollSeconds * 1000), Easing.Linear);
                 } : null));
         }
