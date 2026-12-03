@@ -114,7 +114,7 @@ run_one() { # app check rows round
   case "$app" in
     maui-drawn|maui-native)
       m=${app#maui-}; [ "$kind" = feed ] && m=loadmore-$m
-      adb shell am start -n $MAUI/crc649b2b810a6bcb1f5f.MainActivity -e BENCH_AUTORUN $m -e BENCH_ROWS $rows -e BENCH_CACHE Image >/dev/null ;;
+      adb shell am start -n $MAUI/crc649b2b810a6bcb1f5f.MainActivity -e BENCH_AUTORUN $m -e BENCH_ROWS $rows -e BENCH_CACHE "${CACHE:-Image}" >/dev/null ;;
     rust)
       adb shell setprop debug.listbench "$mode,$rows"
       adb shell am start -n $RUST/com.google.androidgamesdk.GameActivity >/dev/null ;;
