@@ -19,28 +19,28 @@ Blackview BV8800 (90 Hz screen), Android, Release builds, DrawnUI rows cached as
 | | Flutter | DrawnUI for Rust | DrawnUI for .NET MAUI | MAUI CollectionView |
 |---|---|---|---|---|
 | **Endless feed, 50-row pages, 16 flings** | | | | |
-| Rows of same height: frames drawn while moving | 773 | 929 | 749 | 492 |
+| Rows of same height: frames drawn while moving | 773 | 927 | 749 | 492 |
 | Rows of same height: late frames<br><sub>stutters: moments the picture froze for at least one refresh</sub> | 4 (2–6) | 0 (0–0) | 18 (14–20) | 11 (9–15) |
 | Rows of same height: longest freeze | 22 ms | 11 ms | 76 ms | 120 ms |
 | Rows of same height: waiting at list end<br><sub>time at the end of the feed before the next page shows</sub> | 2.06 s | 0.33 s | 0.44 s | 4.0 s |
-| Rows of different heights: frames drawn while moving | 887 | 1036 | 958 | 622 |
+| Rows of different heights: frames drawn while moving | 887 | 1035 | 958 | 622 |
 | Rows of different heights: late frames | 6 (4–7) | 0 (0–0) | 21.5 (19–24) | 9 (8–16) |
 | Rows of different heights: longest freeze | 22 ms | 11 ms | 93 ms | 120 ms |
 | Rows of different heights: waiting at list end | 0.18 s | 0 s | 0 s | 2.98 s |
 | **Rows of same height, scroll at constant speed** | | | | |
 | Frames drawn (450 = every refresh)<br><sub>smoothness: 450 means a new picture on every screen refresh</sub> | all | all | 424 (415–434) | 389 (372–403) |
-| Late frames | 5 (2–5) | 2 (1–3) | 8 (7–10) | 12 (9–14) |
+| Late frames | 5 (2–5) | 2 (1–2) | 8 (7–10) | 12 (9–14) |
 | Slowest 1% of frames<br><sub>worst hitches: 11 ms looks smooth, 100 ms is a freeze you see</sub> | 22 ms | 11 ms | 22 ms | 98 ms |
 | Longest freeze | 22 ms | 22 ms | 120 ms | 147 ms |
 | Rows on screen after reload<br><sub>from new data to the first frame the display shows with rows</sub> | 50 ms | 37 ms | 45 ms | 34 ms |
-| Memory (PSS) | 104 MB | 101 MB | 462 MB | 191 MB |
+| Memory (PSS) | 104 MB | 105 MB | 462 MB | 191 MB |
 | **Rows of different heights, scroll at constant speed** | | | | |
 | Frames drawn (450 = every refresh) | all | all | 437 (428–444) | 422 (418–431) |
-| Late frames | 4 (1–5) | 1 (1–2) | 10 (6–11) | 8.5 (7–10) |
+| Late frames | 4 (1–5) | 2 (1–2) | 10 (6–11) | 8.5 (7–10) |
 | Slowest 1% of frames | 11 ms | 11 ms | 22 ms | 49 ms |
 | Longest freeze | 22 ms | 33 ms | 44 ms | 104 ms |
 | Rows on screen after reload | 49 ms | 39 ms | 48 ms | 30 ms |
-| Memory (PSS) | 104 MB | 167 MB | 471 MB | 207 MB |
+| Memory (PSS) | 104 MB | 171 MB | 471 MB | 207 MB |
 
 DrawnUI for Rust against Flutter in more detail, app start included: [DrawnUi.ListBench.Rust](https://github.com/DrawnUi/DrawnUi.ListBench.Rust).
 
